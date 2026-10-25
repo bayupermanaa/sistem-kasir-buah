@@ -27,6 +27,7 @@ class UnitController extends Controller
         Unit::create([
             'name' => $request->name,
             'symbol' => $request->symbol,
+            'type' => $request->string('type')->toString(),
             'is_active' => $request->boolean('is_active', true),
         ]);
 
@@ -43,6 +44,7 @@ class UnitController extends Controller
         $unit->update([
             'name' => $request->name,
             'symbol' => $request->symbol,
+            'type' => $request->string('type')->toString(),
             'is_active' => $request->boolean('is_active', true),
         ]);
 

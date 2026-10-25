@@ -57,8 +57,8 @@
             <tr>
                 <td class="label">Total Diskon</td>
                 <td class="value">{{ $formatRupiah($summary['total_discount']) }}</td>
-                <td class="label">Total Kuantitas / Item</td>
-                <td class="value">{{ number_format((float) $summary['total_weight'], 3, ',', '.') }} / {{ number_format((int) $summary['total_item_lines'], 0, ',', '.') }} item</td>
+                <td class="label">Jenis Produk Terjual</td>
+                <td class="value">{{ number_format((int) $summary['total_product_types'], 0, ',', '.') }} jenis</td>
             </tr>
             <tr>
                 <td class="label">Rata-rata Transaksi</td>
@@ -117,7 +117,7 @@
                     <th style="width:5%;">No</th>
                     <th>Produk</th>
                     <th>Kategori</th>
-                    <th class="text-right" style="width:14%;">Berat / Item</th>
+                    <th class="text-right" style="width:14%;">Jumlah</th>
                     <th class="text-right" style="width:14%;">Transaksi</th>
                     <th class="text-right" style="width:16%;">Omzet</th>
                 </tr>
@@ -128,7 +128,13 @@
                         <td>{{ $loop->iteration }}</td>
                         <td>{{ $product->name }}</td>
                         <td>{{ $product->category_name }}</td>
-                        <td class="text-right">{{ number_format((float) $product->total_weight, 3, ',', '.') }} {{ $product->unit_symbol ?? 'unit' }}</td>
+                        <td class="text-right">
+                            @if ($product->unit_type === 'weight')
+                                {{ number_format((float) $product->total_weight, 3, ',', '.') }} {{ $product->unit_symbol ?? 'unit' }} ({{ number_format((float) $product->total_weight * 1000, 0, ',', '.') }} g)
+                            @else
+                                {{ number_format((float) $product->total_weight, 0, ',', '.') }} {{ $product->unit_symbol ?? 'unit' }}
+                            @endif
+                        </td>
                         <td class="text-right">{{ number_format((int) $product->transaction_count, 0, ',', '.') }}</td>
                         <td class="text-right">{{ $formatRupiah($product->total_sales) }}</td>
                     </tr>

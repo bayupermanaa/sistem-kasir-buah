@@ -111,7 +111,7 @@
                         <tr>
                             <td>
                                 <div class="fw-semibold">{{ $item->product?->name }}</div>
-                                <div class="text-muted small">{{ $item->product?->code }} &middot; {{ $item->product?->unit?->name }}</div>
+                                <div class="text-muted small">{{ $item->product?->code }} · {{ $item->product?->unit?->name }}</div>
                             </td>
                             <td>{{ $formatQuantity($item->system_quantity) }} {{ $item->product?->unit?->symbol ?? 'unit' }}</td>
                             <td>{{ $formatQuantity($item->physical_quantity) }} {{ $item->product?->unit?->symbol ?? 'unit' }}</td>

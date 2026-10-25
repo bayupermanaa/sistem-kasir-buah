@@ -68,6 +68,10 @@ class TransactionHistoryController extends Controller
                 ->when($paymentMethod !== '', fn ($query) => $query->where('transactions.payment_method', $paymentMethod))
                 ->when($status !== '', fn ($query) => $query->where('transactions.status', $status))
                 ->count(),
+            'total_product_types' => (int) (clone $filteredTransactions)
+                ->join('transaction_items', 'transactions.id', '=', 'transaction_items.transaction_id')
+                ->distinct('transaction_items.product_id')
+                ->count('transaction_items.product_id'),
             'total_weight' => (float) TransactionItem::query()
                 ->join('transactions', 'transaction_items.transaction_id', '=', 'transactions.id')
                 ->where('transactions.outlet_id', $outletId)

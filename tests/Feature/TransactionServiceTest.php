@@ -242,6 +242,75 @@ class TransactionServiceTest extends TestCase
         $this->assertSame('2000.00', $transaction->total);
         $this->assertSame('0.900', OutletProductStock::firstOrFail()->quantity);
     }
+
+    public function test_count_product_sells_whole_units_without_gram_conversion(): void
+    {
+        $outlet = $this->defaultOutlet();
+        $user = $this->ownerUser();
+        $suffix = str()->random(6);
+        $category = Category::create([
+            'name' => 'Jus '.$suffix,
+            'slug' => 'jus-'.$suffix,
+            'description' => null,
+            'is_active' => true,
+        ]);
+        $unit = Unit::create(['name' => 'Gelas '.$suffix, 'symbol' => 'gelas-'.$suffix, 'type' => 'count', 'is_active' => true]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'unit_id' => $unit->id,
+            'code' => 'JUS-'.$suffix,
+            'name' => 'Jus Mangga '.$suffix,
+            'purchase_price' => 8000,
+            'selling_price' => 15000,
+            'is_active' => true,
+        ]);
+        $this->createStock($outlet, $product, 5);
+
+        $transaction = app(TransactionService::class)->store($user, [
+            'payment_method' => 'cash',
+            'cash_received' => 30000,
+            'items' => [['product_id' => $product->id, 'quantity' => 2]],
+        ]);
+
+        $item = $transaction->items->firstOrFail();
+        $this->assertSame('2.000', $item->quantity);
+        $this->assertNull($item->weight_grams);
+        $this->assertSame('gelas-'.$suffix, $item->unit_symbol_snapshot);
+        $this->assertSame('count', $item->unit_type_snapshot);
+        $this->assertSame('3.000', OutletProductStock::firstOrFail()->quantity);
+        $this->assertSame('30000.00', $transaction->total);
+    }
+
+    public function test_count_product_rejects_fractional_quantity(): void
+    {
+        $outlet = $this->defaultOutlet();
+        $user = $this->ownerUser();
+        $product = $this->createProduct('COUNT-001', 'Kotak Buah', 15000);
+        $product->unit()->update(['name' => 'Kotak', 'symbol' => 'kotak', 'type' => 'count']);
+        $this->createStock($outlet, $product, 5);
+
+        $this->expectException(ValidationException::class);
+        app(TransactionService::class)->store($user, [
+            'payment_method' => 'qris',
+            'items' => [['product_id' => $product->id, 'quantity' => '1.500']],
+        ]);
+    }
+
+    public function test_count_product_rejects_gram_input(): void
+    {
+        $outlet = $this->defaultOutlet();
+        $user = $this->ownerUser();
+        $product = $this->createProduct('COUNT-002', 'Jus Jeruk', 12000);
+        $product->unit()->update(['name' => 'Gelas', 'symbol' => 'gelas', 'type' => 'count']);
+        $this->createStock($outlet, $product, 5);
+
+        $this->expectException(ValidationException::class);
+        app(TransactionService::class)->store($user, [
+            'payment_method' => 'qris',
+            'items' => [['product_id' => $product->id, 'quantity' => '2', 'weight_grams' => 2000]],
+        ]);
+    }
+
     public function test_transaction_rejects_when_stock_is_not_enough(): void
     {
         $outlet = $this->defaultOutlet();

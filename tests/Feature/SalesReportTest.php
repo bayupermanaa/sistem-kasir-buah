@@ -221,9 +221,11 @@ class SalesReportTest extends TestCase
             ->assertSee('2 transaksi')
             ->assertSee('Rp 39.000')
             ->assertSee('Rp 1.000')
-            ->assertSee('3,000')
+            ->assertSee('2,000')
             ->assertDontSee('3,000 kg')
-            ->assertSee('2 item terjual')
+            ->assertSee('Jenis Produk Terjual')
+            ->assertSee('Produk unik pada filter aktif')
+            ->assertSee('Produk unik pada filter aktif')
             ->assertSee('Rp 19.500')
             ->assertSeeInOrder(['Apel', 'Mangga'])
             ->assertSee('Cashier A')
@@ -256,7 +258,7 @@ class SalesReportTest extends TestCase
             ->assertSee('Rp 9.000')
             ->assertSee('1,000')
             ->assertDontSee('1,000 kg')
-            ->assertSee('1 item terjual');
+            ->assertSee('Produk unik pada filter aktif');
 
         Carbon::setTestNow(Carbon::parse('2026-07-24 08:00:00'));
 
@@ -267,7 +269,7 @@ class SalesReportTest extends TestCase
             ->assertSee('Rp 30.000')
             ->assertSee('2,000')
             ->assertDontSee('2,000 kg')
-            ->assertSee('1 item terjual');
+            ->assertSee('Produk unik pada filter aktif');
 
         Carbon::setTestNow();
     }
@@ -281,9 +283,9 @@ class SalesReportTest extends TestCase
             ->assertOk()
             ->assertSee('2 transaksi')
             ->assertSee('Rp 39.000')
-            ->assertSee('3,000')
+            ->assertSee('2,000')
             ->assertDontSee('3,000 kg')
-            ->assertSee('2 item terjual')
+            ->assertSee('Produk unik pada filter aktif')
             ->assertSee('Apel')
             ->assertSee('Mangga')
             ->assertDontSee('Jeruk')

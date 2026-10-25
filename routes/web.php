@@ -19,6 +19,7 @@ use App\Http\Controllers\StockOpnameController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\StockHistoryController;
 use App\Http\Controllers\UnitController;
+use App\Http\Controllers\ProductionController;
 use App\Services\SalesReportService;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
@@ -45,6 +46,15 @@ Route::middleware(['auth', 'role:owner,cashier'])->group(function () {
 });
 
 Route::middleware(['auth', 'role:owner'])->group(function () {
+    Route::get('/produksi/resep', [ProductionController::class, 'recipes'])->name('production.recipes.index');
+    Route::get('/produksi/resep/create', [ProductionController::class, 'createRecipe'])->name('production.recipes.create');
+    Route::post('/produksi/resep', [ProductionController::class, 'storeRecipe'])->name('production.recipes.store');
+    Route::get('/produksi/resep/{recipe}/edit', [ProductionController::class, 'editRecipe'])->name('production.recipes.edit');
+    Route::put('/produksi/resep/{recipe}', [ProductionController::class, 'updateRecipe'])->name('production.recipes.update');
+    Route::get('/produksi', [ProductionController::class, 'batches'])->name('production.batches.index');
+    Route::get('/produksi/create/{recipe}', [ProductionController::class, 'createBatch'])->name('production.batches.create');
+    Route::post('/produksi/{recipe}', [ProductionController::class, 'storeBatch'])->name('production.batches.store');
+    Route::get('/produksi/batch/{productionBatch}', [ProductionController::class, 'showBatch'])->name('production.batches.show');
     Route::get('/laporan-pengeluaran', fn (Request $request, SalesReportService $service) => app(SalesReportController::class)->financial($request, $service, 'expenses'))->name('reports.expenses');
     Route::get('/laporan-laba-rugi', fn (Request $request, SalesReportService $service) => app(SalesReportController::class)->financial($request, $service, 'profit-loss'))->name('reports.profit-loss');
     Route::get('/laporan-arus-kas', fn (Request $request, SalesReportService $service) => app(SalesReportController::class)->financial($request, $service, 'cash-flow'))->name('reports.cash-flow');

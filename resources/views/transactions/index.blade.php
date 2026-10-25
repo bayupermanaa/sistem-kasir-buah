@@ -52,11 +52,11 @@
             <div class="card ui-stat-card h-100">
                 <div class="card-body">
                     <div class="d-flex align-items-center justify-content-between mb-2">
-                        <span class="ui-summary-label">Berat Terjual</span>
+                        <span class="ui-summary-label">Jenis Produk Terjual</span>
                         <span class="ui-kpi-icon"><i class="bi bi-speedometer2"></i></span>
                     </div>
-                    <div class="ui-summary-value">{{ number_format((float) $summary['total_weight'], 3, ',', '.') }} kg</div>
-                    <div class="ui-summary-note">Akumulasi berat item terjual</div>
+                    <div class="ui-summary-value">{{ number_format((int) $summary['total_product_types'], 0, ',', '.') }}</div>
+                    <div class="ui-summary-note">Produk unik pada filter aktif</div>
                 </div>
             </div>
         </div>

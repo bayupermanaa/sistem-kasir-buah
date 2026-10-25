@@ -77,7 +77,8 @@ class TransactionService
                         ]);
                     }
 
-                    $quantity = $this->resolveQuantity($item);
+                    $quantity = $this->resolveQuantity($item, $product);
+                    $unit = $product->unit;
                     $weightGrams = array_key_exists('weight_grams', $item) && $item['weight_grams'] !== null
                         ? (int) $item['weight_grams']
                         : null;
@@ -86,6 +87,9 @@ class TransactionService
                     $preparedItems[] = [
                         'index' => $index,
                         'product' => $product,
+                        'unit_name_snapshot' => $unit?->name,
+                        'unit_symbol_snapshot' => $unit?->symbol,
+                        'unit_type_snapshot' => $unit?->type ?? 'weight',
                         'quantity' => $quantity,
                         'weight_grams' => $weightGrams,
                         'price_per_unit' => $pricePerUnit,
@@ -204,6 +208,9 @@ class TransactionService
                     TransactionItem::create([
                         'transaction_id' => $transaction->id,
                         'product_id' => $preparedItem['product']->id,
+                        'unit_name_snapshot' => $preparedItem['unit_name_snapshot'],
+                        'unit_symbol_snapshot' => $preparedItem['unit_symbol_snapshot'],
+                        'unit_type_snapshot' => $preparedItem['unit_type_snapshot'],
                         'quantity' => DecimalMath::format($preparedItem['quantity'], 3),
                         'weight_grams' => $preparedItem['weight_grams'],
                         'price_per_unit' => DecimalMath::format($preparedItem['price_per_unit'], 2),
@@ -258,8 +265,28 @@ class TransactionService
         return $prefix.str_pad((string) $sequence, 4, '0', STR_PAD_LEFT);
     }
 
-    private function resolveQuantity(array $item): int
+    private function resolveQuantity(array $item, Product $product): int
     {
+        $unitType = $product->unit?->type ?? 'weight';
+
+        if ($unitType === 'count') {
+            if (array_key_exists('weight_grams', $item) && filled($item['weight_grams'])) {
+                throw ValidationException::withMessages(['items' => 'Produk satuan tidak boleh menggunakan input gram.']);
+            }
+
+            try {
+                $quantity = DecimalMath::parse($item['quantity'] ?? null, 3);
+            } catch (\InvalidArgumentException) {
+                throw ValidationException::withMessages(['items' => 'Jumlah produk satuan tidak valid.']);
+            }
+
+            if ($quantity <= 0 || $quantity % 1000 !== 0) {
+                throw ValidationException::withMessages(['items' => 'Produk satuan harus dijual dalam jumlah unit utuh.']);
+            }
+
+            return $quantity;
+        }
+
         if (array_key_exists('weight_grams', $item) && $item['weight_grams'] !== null) {
             $grams = (int) $item['weight_grams'];
             if ($grams <= 0) {

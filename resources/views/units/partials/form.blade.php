@@ -30,6 +30,14 @@
                 <input type="text" name="symbol" id="symbol" class="form-control @error('symbol') is-invalid @enderror" value="{{ old('symbol', $unit->symbol ?? '') }}" required>
                 @error('symbol')<div class="invalid-feedback">{{ $message }}</div>@enderror
             </div>
+            <div class="col-md-6">
+                <label class="form-label" for="type">Jenis satuan</label>
+                <select name="type" id="type" class="form-select @error('type') is-invalid @enderror" required>
+                    <option value="weight" @selected(old('type', $unit->type ?? 'weight') === 'weight')>Berat (kg/gram)</option>
+                    <option value="count" @selected(old('type', $unit->type ?? 'weight') === 'count')>Jumlah unit (gelas/kotak/pcs)</option>
+                </select>
+                @error('type')<div class="invalid-feedback">{{ $message }}</div>@enderror
+            </div>
             <div class="col-12">
                 <div class="form-check form-switch">
                     <input type="checkbox" class="form-check-input" id="is_active" name="is_active" value="1" @checked(old('is_active', $unit->is_active ?? true))>

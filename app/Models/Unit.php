@@ -14,12 +14,15 @@ class Unit extends Model
     protected $fillable = [
         'name',
         'symbol',
+        'type',
         'is_active',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
     ];
+
+    public const TYPES = ['weight', 'count'];
 
     public function products(): HasMany
     {

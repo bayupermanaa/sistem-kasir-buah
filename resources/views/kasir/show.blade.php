@@ -48,7 +48,7 @@
                                 <i class="bi {{ $transaction->refund->status === \App\Models\TransactionRefund::STATUS_COMPLETED ? 'bi-check-circle' : 'bi-hourglass-split' }} me-1"></i>
                                 Refund {{ $transaction->refund->status === \App\Models\TransactionRefund::STATUS_COMPLETED ? 'selesai' : 'menunggu konfirmasi' }}
                             </div>
-                            <div>Metode: {{ strtoupper($transaction->refund->method) }} &middot; Nominal: {{ $formatRupiah($transaction->refund->amount) }}</div>
+                            <div>Metode: {{ strtoupper($transaction->refund->method) }} · Nominal: {{ $formatRupiah($transaction->refund->amount) }}</div>
                             @if ($transaction->refund->status === \App\Models\TransactionRefund::STATUS_COMPLETED)
                                 <div class="text-muted">Dikonfirmasi oleh {{ $transaction->refund->confirmer?->name ?? '-' }} pada {{ $transaction->refund->confirmed_at?->format('d/m/Y H:i') ?? '-' }}</div>
                             @endif
@@ -60,7 +60,7 @@
                             <thead>
                                 <tr>
                                     <th>Produk</th>
-                                    <th class="text-end">Berat</th>
+                                    <th class="text-end">Jumlah</th>
                                     <th class="text-end">Harga</th>
                                     <th class="text-end">Subtotal</th>
                                 </tr>
@@ -70,10 +70,16 @@
                                     <tr>
                                         <td>
                                             <div class="fw-semibold">{{ $item->product?->name }}</div>
-                                            <div class="text-muted small">{{ $item->product?->category?->name }} &middot; {{ $item->product?->unit?->name }}</div>
+                                            <div class="text-muted small">{{ $item->product?->category?->name }} · {{ $item->product?->unit?->name }}</div>
                                         </td>
-                                        <td class="text-end">{{ number_format((float) $item->quantity, 3, ',', '.') }} kg ({{ number_format((float) $item->weight_grams, 0, ',', '.') }} g)</td>
-                                        <td class="text-end">{{ $formatRupiah($item->price_per_unit) }}/{{ $item->product?->unit?->symbol ?? 'unit' }}</td>
+                                        <td class="text-end">
+                                            @if (($item->unit_type_snapshot ?? $item->product?->unit?->type ?? 'weight') === 'weight')
+                                                {{ number_format((float) $item->quantity, 3, ',', '.') }} {{ $item->unit_symbol_snapshot ?? $item->product?->unit?->symbol ?? 'unit' }} ({{ number_format((float) ($item->weight_grams ?? ((float) $item->quantity * 1000)), 0, ',', '.') }} g)
+                                            @else
+                                                {{ number_format((float) $item->quantity, 0, ',', '.') }} {{ $item->unit_symbol_snapshot ?? $item->product?->unit?->symbol ?? 'unit' }}
+                                            @endif
+                                        </td>
+                                        <td class="text-end">{{ $formatRupiah($item->price_per_unit) }}/{{ $item->unit_symbol_snapshot ?? $item->product?->unit?->symbol ?? 'unit' }}</td>
                                         <td class="text-end fw-semibold">{{ $formatRupiah($item->subtotal) }}</td>
                                     </tr>
                                 @endforeach

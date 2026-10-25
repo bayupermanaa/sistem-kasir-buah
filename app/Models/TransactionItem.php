@@ -13,6 +13,9 @@ class TransactionItem extends Model
     protected $fillable = [
         'transaction_id',
         'product_id',
+        'unit_name_snapshot',
+        'unit_symbol_snapshot',
+        'unit_type_snapshot',
         'quantity',
         'weight_grams',
         'price_per_unit',

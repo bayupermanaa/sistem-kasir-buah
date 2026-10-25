@@ -132,11 +132,11 @@
             <div class="card ui-stat-card h-100">
                 <div class="card-body">
                     <div class="d-flex align-items-center justify-content-between mb-2">
-                        <span class="ui-summary-label">Total Kuantitas / Item</span>
+                        <span class="ui-summary-label">Jenis Produk Terjual</span>
                         <span class="ui-kpi-icon"><i class="bi bi-box"></i></span>
                     </div>
-                    <div class="ui-summary-value">{{ number_format((float) $summary['total_weight'], 3, ',', '.') }}</div>
-                    <div class="ui-summary-note">{{ number_format((int) $summary['total_item_lines'], 0, ',', '.') }} item terjual</div>
+                    <div class="ui-summary-value">{{ number_format((int) $summary['total_product_types'], 0, ',', '.') }}</div>
+                    <div class="ui-summary-note">Produk unik pada filter aktif</div>
                 </div>
             </div>
         </div>
@@ -190,7 +190,7 @@
             <div class="card ui-table-card border-0 shadow-sm h-100">
                 <div class="card-header bg-white border-0 pb-0">
                     <h2 class="h5 mb-1">Produk Terlaris</h2>
-                    <div class="text-muted small">Top 10 produk berdasarkan omzet dan berat terjual.</div>
+                    <div class="text-muted small">Top 10 produk berdasarkan omzet dan jumlah terjual.</div>
                 </div>
                 <div class="card-body table-responsive">
                     <table class="table table-sm align-middle mb-0">
@@ -199,7 +199,7 @@
                                 <th>No</th>
                                 <th>Produk</th>
                                 <th>Kategori</th>
-                                <th class="text-end">Berat</th>
+                                <th class="text-end">Jumlah</th>
                                 <th class="text-end">Transaksi</th>
                                 <th class="text-end">Omzet</th>
                             </tr>
@@ -210,7 +210,13 @@
                                     <td>{{ $loop->iteration }}</td>
                                     <td class="fw-semibold">{{ $product->name }}</td>
                                     <td>{{ $product->category_name }}</td>
-                                    <td class="text-end">{{ number_format((float) $product->total_weight, 3, ',', '.') }} {{ $product->unit_symbol ?? 'unit' }}</td>
+                                    <td class="text-end">
+                                        @if ($product->unit_type === 'weight')
+                                            {{ number_format((float) $product->total_weight, 3, ',', '.') }} {{ $product->unit_symbol ?? 'unit' }} ({{ number_format((float) $product->total_weight * 1000, 0, ',', '.') }} g)
+                                        @else
+                                            {{ number_format((float) $product->total_weight, 0, ',', '.') }} {{ $product->unit_symbol ?? 'unit' }}
+                                        @endif
+                                    </td>
                                     <td class="text-end">{{ number_format((int) $product->transaction_count, 0, ',', '.') }}</td>
                                     <td class="text-end">{{ $formatRupiah($product->total_sales) }}</td>
                                 </tr>

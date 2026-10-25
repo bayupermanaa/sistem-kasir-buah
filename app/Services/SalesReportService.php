@@ -51,6 +51,7 @@ class SalesReportService
             'total_discount' => $this->sumMoney($transactionQuery, 'discount'),
             'total_weight' => $this->sumQuantity($itemQuery, 'transaction_items.quantity'),
             'total_item_lines' => (int) (clone $itemQuery)->count(),
+            'total_product_types' => (int) (clone $itemQuery)->distinct('transaction_items.product_id')->count('transaction_items.product_id'),
             'average_transaction' => $this->averageMoney($transactionQuery, 'total'),
         ];
 
@@ -124,7 +125,8 @@ class SalesReportService
         $lines[] = ['Total Transaksi', $report['summary']['total_transactions']];
         $lines[] = ['Total Omzet', $formatRupiah($report['summary']['total_sales'])];
         $lines[] = ['Total Diskon', $formatRupiah($report['summary']['total_discount'])];
-        $lines[] = ['Total Kuantitas / Item', $formatWeight($report['summary']['total_weight']).' / '.number_format((int) $report['summary']['total_item_lines'], 0, ',', '.').' item'];
+        $lines[] = ['Jenis Produk Terjual', number_format((int) $report['summary']['total_product_types'], 0, ',', '.').' jenis'];
+        $lines[] = ['Total Baris Item', number_format((int) $report['summary']['total_item_lines'], 0, ',', '.').' item'];
         $lines[] = ['Rata-rata Transaksi', $formatRupiah($report['summary']['average_transaction'])];
         if (($report['financialReports']['cashFlow'] ?? null) !== null) {
             $lines[] = ['Kas Keluar Operasional', $formatRupiah($report['financialReports']['cashFlow']['cash_out_expenses'] ?? 0)];
@@ -136,14 +138,14 @@ class SalesReportService
         }
         $lines[] = [];
         $lines[] = ['Produk Terlaris'];
-        $lines[] = ['No', 'Produk', 'Kategori', 'Berat / Item', 'Jumlah Transaksi', 'Omzet'];
+        $lines[] = ['No', 'Produk', 'Kategori', 'Jumlah', 'Jumlah Transaksi', 'Omzet'];
 
         foreach ($report['topProducts'] as $index => $product) {
             $lines[] = [
                 $index + 1,
                 $product->name,
                 $product->category_name,
-                $formatWeight($product->total_weight).' '.($product->unit_symbol ?? 'unit'),
+                $this->formatProductQuantity($product->total_weight, $product->unit_symbol, $product->unit_type),
                 $product->transaction_count,
                 $formatRupiah($product->total_sales),
             ];
@@ -393,6 +395,7 @@ class SalesReportService
                 'products.name',
                 'categories.name as category_name',
                 'units.symbol as unit_symbol',
+                'units.type as unit_type',
             ])
             ->selectRaw('SUM(transaction_items.quantity) as total_weight')
             ->selectRaw('COUNT(DISTINCT transaction_items.transaction_id) as transaction_count')
@@ -402,9 +405,23 @@ class SalesReportService
             ->when($filters['cashier_id'], fn (Builder $query) => $query->where('transactions.user_id', $filters['cashier_id']))
             ->when($filters['date_from'], fn (Builder $query) => $query->whereDate('transactions.created_at', '>=', Carbon::parse($filters['date_from'])))
             ->when($filters['date_to'], fn (Builder $query) => $query->whereDate('transactions.created_at', '<=', Carbon::parse($filters['date_to'])))
-            ->groupBy('products.id', 'products.name', 'categories.name', 'units.symbol')
+            ->groupBy('products.id', 'products.name', 'categories.name', 'units.symbol', 'units.type')
             ->orderByDesc('total_sales')
             ->orderByDesc('total_weight');
+    }
+
+    private function formatProductQuantity(mixed $quantity, ?string $unitSymbol, ?string $unitType): string
+    {
+        $symbol = $unitSymbol ?: 'unit';
+
+        if ($unitType === 'weight') {
+            $kg = number_format((float) $quantity, 3, ',', '.');
+            $grams = number_format((float) $quantity * 1000, 0, ',', '.');
+
+            return $kg.' '.$symbol.' ('.$grams.' g)';
+        }
+
+        return number_format((float) $quantity, 0, ',', '.').' '.$symbol;
     }
 
     private function sumMoney(Builder $query, string $column): string

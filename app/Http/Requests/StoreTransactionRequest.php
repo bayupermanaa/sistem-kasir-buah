@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use App\Support\DecimalMath;
+use App\Models\Product;
 
 class StoreTransactionRequest extends FormRequest
 {
@@ -36,6 +37,25 @@ class StoreTransactionRequest extends FormRequest
             $discountPercent = is_numeric($discountValue) ? DecimalMath::parse($discountValue, 2) : 0;
             if ($this->input('discount_type') === 'percent' && $discountPercent > 10000) {
                 $validator->errors()->add('discount_value', 'Diskon persen maksimal 100.');
+            }
+        });
+
+        $validator->after(function ($validator): void {
+            foreach ((array) $this->input('items', []) as $index => $item) {
+                $product = Product::query()->with('unit')->find($item['product_id'] ?? null);
+                if (! $product || $product->unit?->type !== 'count') {
+                    continue;
+                }
+
+                if (array_key_exists('weight_grams', $item) && filled($item['weight_grams'])) {
+                    $validator->errors()->add("items.{$index}.weight_grams", 'Produk satuan tidak boleh menggunakan input gram.');
+                    continue;
+                }
+
+                $quantity = $item['quantity'] ?? null;
+                if ($quantity !== null && is_numeric($quantity) && fmod((float) $quantity, 1.0) !== 0.0) {
+                    $validator->errors()->add("items.{$index}.quantity", 'Produk satuan harus menggunakan jumlah unit utuh.');
+                }
             }
         });
     }

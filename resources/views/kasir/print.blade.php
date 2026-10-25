@@ -108,12 +108,13 @@
                         <td colspan="2">
                             <div class="fw-semibold">{{ $item->product?->name }}</div>
                             <div>
-                                {{ number_format((float) $item->quantity, 3, ',', '.') }} kg
-                                @if ($item->weight_grams)
-                                    ({{ number_format((float) $item->weight_grams, 0, ',', '.') }} g)
+                                @if (($item->unit_type_snapshot ?? $item->product?->unit?->type ?? 'weight') === 'weight')
+                                    {{ number_format((float) $item->quantity, 3, ',', '.') }} {{ $item->unit_symbol_snapshot ?? $item->product?->unit?->symbol ?? 'unit' }} ({{ number_format((float) ($item->weight_grams ?? ((float) $item->quantity * 1000)), 0, ',', '.') }} g)
+                                @else
+                                    {{ number_format((float) $item->quantity, 0, ',', '.') }} {{ $item->unit_symbol_snapshot ?? $item->product?->unit?->symbol ?? 'unit' }}
                                 @endif
                             </div>
-                            <div>{{ $formatRupiah($item->price_per_unit) }}/{{ $item->product?->unit?->symbol ?? 'unit' }}</div>
+                            <div>{{ $formatRupiah($item->price_per_unit) }}/{{ $item->unit_symbol_snapshot ?? $item->product?->unit?->symbol ?? 'unit' }}</div>
                         </td>
                     </tr>
                     <tr>

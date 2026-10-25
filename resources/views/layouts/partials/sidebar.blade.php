@@ -7,6 +7,7 @@
         ['label' => 'Dashboard', 'route' => 'dashboard', 'icon' => 'bi-speedometer2', 'placeholder' => false],
         ['label' => 'Kasir', 'route' => 'kasir', 'icon' => 'bi-cash-coin', 'placeholder' => false],
         ['label' => 'Barang & Stok', 'route' => 'products.index', 'icon' => 'bi-box-seam', 'placeholder' => false],
+        ['label' => 'Produksi', 'route' => 'production.batches.index', 'icon' => 'bi-cup-hot', 'placeholder' => false],
         ['label' => 'Riwayat Stok', 'route' => 'stock.histories.index', 'icon' => 'bi-clock-history', 'placeholder' => false],
         ['label' => 'Stock Opname', 'route' => 'stock.opnames.index', 'icon' => 'bi-clipboard-check', 'placeholder' => false],
         ['label' => 'Riwayat Transaksi', 'route' => 'transactions.index', 'icon' => 'bi-receipt-cutoff', 'placeholder' => false],
@@ -57,6 +58,7 @@
                     ($menu['route'] === 'expenses.index' && request()->routeIs('expenses.*')) ||
                     ($menu['route'] === 'assets.index' && request()->routeIs('assets.*')) ||
                     ($menu['route'] === 'stock.opnames.index' && request()->routeIs('stock.opnames.*')) ||
+                    ($menu['route'] === 'production.batches.index' && request()->routeIs('production.*')) ||
                     ($menu['route'] === 'reports.index' && request()->routeIs('reports.*')) ||
                     request()->routeIs($menu['route'])
                 );

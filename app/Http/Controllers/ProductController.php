@@ -136,10 +136,11 @@ class ProductController extends Controller
     {
         $extension = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'jpg');
         $fileName = Str::uuid()->toString().'.'.$extension;
-        $path = 'products/'.$fileName;
+        $storedPath = $file->storeAs('products', $fileName, 'public');
+        if (! $storedPath) {
+            throw new \RuntimeException('Gambar produk gagal disimpan.');
+        }
 
-        Storage::disk('public')->put($path, file_get_contents($file->getRealPath()));
-
-        return $path;
+        return $storedPath;
     }
 }

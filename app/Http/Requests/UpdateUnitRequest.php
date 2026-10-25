@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use App\Models\Unit;
 
 class UpdateUnitRequest extends FormRequest
 {
@@ -29,6 +30,7 @@ class UpdateUnitRequest extends FormRequest
                 'max:50',
                 Rule::unique('units', 'symbol')->ignore($unitId),
             ],
+            'type' => ['required', Rule::in(Unit::TYPES)],
             'is_active' => ['nullable', 'boolean'],
         ];
     }

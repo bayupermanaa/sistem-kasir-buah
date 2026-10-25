@@ -94,7 +94,7 @@
                                     @endif
                                     <div>
                                         <div class="fw-semibold">{{ $product?->name }}</div>
-                                        <div class="text-muted small">{{ $product?->code }} &middot; {{ $product?->unit?->name }} ({{ $unitSymbol }})</div>
+                                        <div class="text-muted small">{{ $product?->code }} · {{ $product?->unit?->name }} ({{ $unitSymbol }})</div>
                                     </div>
                                 </div>
                                 <input type="hidden" name="items[{{ $index }}][product_id]" value="{{ $product?->id }}">

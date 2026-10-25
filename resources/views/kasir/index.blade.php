@@ -19,6 +19,7 @@
                 'category_id' => $stock->product->category_id,
                 'unit' => $stock->product->unit?->name,
                 'unit_symbol' => $stock->product->unit?->symbol,
+                'unit_type' => $stock->product->unit?->type ?? 'weight',
                 'price' => (float) $stock->product->selling_price,
                 'stock' => (float) $stock->quantity,
                 'stock_label' => $stock->statusLabel(),
@@ -135,7 +136,7 @@
                                     <div class="flex-grow-1">
                                         <div class="fw-semibold fs-5 mb-1">{{ $product->name }}</div>
                                         <div class="text-muted small">
-                                            {{ $product->category?->name }} &middot; {{ $product->unit?->name }}
+                                            {{ $product->category?->name }} · {{ $product->unit?->name }}
                                         </div>
                                     </div>
                                     <span class="badge {{ $stock->statusBadgeClass() }} align-self-start">{{ $stock->statusLabel() }}</span>
@@ -143,7 +144,7 @@
 
                                 <div class="d-flex flex-wrap gap-2 align-items-center">
                                     <span class="badge ui-badge-soft-primary">Kode {{ $product->code }}</span>
-                                    <span class="badge ui-badge-soft-warning">Stok {{ number_format((float) $stock->quantity, 3, ',', '.') }} {{ $product->unit?->symbol ?? 'unit' }}</span>
+                                    <span class="badge ui-badge-soft-warning">Stok {{ $product->unit?->type === 'count' ? number_format((float) $stock->quantity, 0, ',', '.') : number_format((float) $stock->quantity, 3, ',', '.') }} {{ $product->unit?->symbol ?? 'unit' }}</span>
                                 </div>
 
                                 <div class="d-flex justify-content-between small">
@@ -362,7 +363,7 @@
                         <div class="text-muted small" id="modalProductMeta"></div>
                     </div>
 
-                    <div class="row g-2 mb-3">
+                    <div class="row g-2 mb-3 js-weight-presets">
                         <div class="col-4">
                             <button type="button" class="btn btn-outline-primary w-100 js-quick-weight" data-kg="0.1">0,1 kg</button>
                         </div>
@@ -387,7 +388,7 @@
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label" for="modalWeightKg">Berat (kg)</label>
+                        <label class="form-label" for="modalWeightKg" id="modalQuantityLabel">Berat (kg)</label>
                         <input type="number" min="0.001" step="0.001" id="modalWeightKg" class="form-control">
                         <input type="hidden" id="modalWeightGrams">
                     </div>
@@ -443,6 +444,8 @@
             const modalStockBadge = document.getElementById('modalStockBadge');
             const modalWeightKg = document.getElementById('modalWeightKg');
             const modalWeightGrams = document.getElementById('modalWeightGrams');
+            const modalQuantityLabel = document.getElementById('modalQuantityLabel');
+            const weightPresets = document.querySelector('.js-weight-presets');
             const modalSubtotal = document.getElementById('modalSubtotal');
             const modalStockId = document.getElementById('modalStockId');
             const saveCartButton = document.getElementById('saveCartButton');
@@ -484,11 +487,16 @@
                 maximumFractionDigits: 3,
             });
 
+            const formatQuantity = (value, product) => isCountProduct(product)
+                ? Number(value || 0).toLocaleString('id-ID', { maximumFractionDigits: 0 })
+                : formatKg(value);
+
             const formatGrams = (value) => Number(value || 0).toLocaleString('id-ID');
 
             const roundKg = (value) => Math.round(Number(value || 0) * 1000) / 1000;
             const roundMoney = (value) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
             const kgToGrams = (value) => Math.max(1, Math.round(roundKg(value) * 1000));
+            const isCountProduct = (product) => product?.unit_type === 'count';
 
             const findProduct = (stockId) => products.find((item) => Number(item.stock_id) === Number(stockId));
             const getPaymentMethod = () => document.querySelector('input[name="payment_method"]:checked')?.value ?? 'cash';
@@ -668,7 +676,7 @@
                     row.innerHTML = `
                         <td>
                             <div class="ui-cart-item-title">${item.name}</div>
-                            <div class="ui-cart-item-meta">${formatKg(item.quantity_kg)} ${item.unit_symbol || 'unit'} (${formatGrams(item.weight_grams)} g) &middot; ${formatRupiah(item.price)}/${item.unit_symbol || 'unit'}</div>
+                            <div class="ui-cart-item-meta">${item.unit_type === 'count' ? Number(item.quantity).toLocaleString('id-ID') : `${formatKg(item.quantity_kg)} ${item.unit_symbol || 'unit'} (${formatGrams(item.weight_grams)} g)`} · ${formatRupiah(item.price)}/${item.unit_symbol || 'unit'}</div>
                         </td>
                         <td class="text-end fw-semibold">${formatRupiah(item.subtotal)}</td>
                         <td class="text-end">
@@ -692,16 +700,18 @@
                     const quantityInput = document.createElement('input');
                     quantityInput.type = 'hidden';
                     quantityInput.name = `items[${index}][quantity]`;
-                    quantityInput.value = item.quantity_kg.toFixed(3);
+                    quantityInput.value = Number(item.quantity ?? item.quantity_kg).toFixed(3);
 
                     const gramsInput = document.createElement('input');
                     gramsInput.type = 'hidden';
                     gramsInput.name = `items[${index}][weight_grams]`;
-                    gramsInput.value = item.weight_grams;
+                    if (item.weight_grams !== null && item.weight_grams !== undefined) {
+                        gramsInput.value = item.weight_grams;
+                        cartHiddenInputs.appendChild(gramsInput);
+                    }
 
                     cartHiddenInputs.appendChild(productInput);
                     cartHiddenInputs.appendChild(quantityInput);
-                    cartHiddenInputs.appendChild(gramsInput);
                 });
 
                 cartEmpty.classList.toggle('d-none', cart.length > 0);
@@ -729,17 +739,22 @@
                 setModalMode(index !== null);
                 modalStockId.value = product.stock_id;
                 modalProductName.textContent = product.name;
-                        modalProductMeta.textContent = `${product.category ?? '-'} &middot; ${product.unit_symbol ?? '-'} &middot; ${formatRupiah(product.price)}/${product.unit_symbol ?? 'unit'}`;
+                        modalProductMeta.textContent = `${product.category ?? '-'} · ${product.unit_symbol ?? '-'} · ${formatRupiah(product.price)}/${product.unit_symbol ?? 'unit'}`;
                 modalStockBadge.className = `badge ${product.stock_badge}`;
                 modalStockBadge.textContent = product.stock_label;
-                        modalSubtitle.textContent = `${product.code} &middot; Stok tersedia ${formatKg(product.stock)} ${product.unit_symbol ?? 'unit'}`;
+                        modalSubtitle.textContent = `${product.code} · Stok tersedia ${formatQuantity(product.stock, product)} ${product.unit_symbol ?? 'unit'}`;
 
-                const startingKg = index !== null && cart[index]
-                    ? Number(cart[index].quantity_kg || cart[index].weight_grams / 1000 || 0.1)
-                    : 0.1;
+                const countProduct = isCountProduct(product);
+                weightPresets.classList.toggle('d-none', countProduct);
+                modalQuantityLabel.textContent = countProduct ? `Jumlah (${product.unit_symbol ?? 'unit'})` : 'Berat (kg)';
+                modalWeightKg.step = countProduct ? '1' : '0.001';
+                modalWeightKg.min = countProduct ? '1' : '0.001';
+                const startingQuantity = index !== null && cart[index]
+                    ? Number(countProduct ? cart[index].quantity : cart[index].quantity_kg)
+                    : (countProduct ? 1 : 0.1);
 
-                modalWeightKg.value = roundKg(startingKg).toFixed(3);
-                modalWeightGrams.value = kgToGrams(startingKg);
+                modalWeightKg.value = countProduct ? Math.max(1, Math.round(startingQuantity)) : roundKg(startingQuantity).toFixed(3);
+                modalWeightGrams.value = countProduct ? '' : kgToGrams(startingQuantity);
                 modalWeightKg.classList.remove('is-invalid');
                 updateModalSubtotal();
                 productModal.show();
@@ -750,11 +765,12 @@
                     return;
                 }
 
-                const kilograms = roundKg(modalWeightKg.value);
-                const grams = kgToGrams(kilograms);
+                const countProduct = isCountProduct(activeProduct);
+                const quantity = countProduct ? Math.max(1, Math.round(Number(modalWeightKg.value || 0))) : roundKg(modalWeightKg.value);
+                const grams = countProduct ? null : kgToGrams(quantity);
 
                 modalWeightGrams.value = grams;
-                modalSubtotal.textContent = formatRupiah(kilograms * Number(activeProduct.price || 0));
+                modalSubtotal.textContent = formatRupiah(quantity * Number(activeProduct.price || 0));
             };
 
             const saveItem = () => {
@@ -762,10 +778,11 @@
                     return;
                 }
 
-                const kilograms = roundKg(modalWeightKg.value);
-                const grams = kgToGrams(kilograms);
+                const countProduct = isCountProduct(activeProduct);
+                const quantity = countProduct ? Math.round(Number(modalWeightKg.value || 0)) : roundKg(modalWeightKg.value);
+                const grams = countProduct ? null : kgToGrams(quantity);
 
-                if (!kilograms || grams < 1) {
+                if (!quantity || (!countProduct && grams < 1)) {
                     modalWeightKg.classList.add('is-invalid');
                     return;
                 }
@@ -777,10 +794,12 @@
                     product_id: activeProduct.product_id,
                     name: activeProduct.name,
                     unit_symbol: activeProduct.unit_symbol,
-                    quantity_kg: kilograms,
+                    unit_type: activeProduct.unit_type,
+                    quantity: quantity,
+                    quantity_kg: quantity,
                     weight_grams: grams,
                     price: Number(activeProduct.price || 0),
-                    subtotal: roundMoney(kilograms * Number(activeProduct.price || 0)),
+                    subtotal: roundMoney(quantity * Number(activeProduct.price || 0)),
                 };
 
                 let isUpdate = false;

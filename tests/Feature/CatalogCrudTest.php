@@ -77,6 +77,12 @@ class CatalogCrudTest extends TestCase
         return [$category, $unit];
     }
 
+    private function fakePublicStorage(): void
+    {
+        $this->app->useStoragePath(sys_get_temp_dir().DIRECTORY_SEPARATOR.'sistem-kasir-buah-test-storage');
+        Storage::fake('public');
+    }
+
     public function test_owner_can_crud_category(): void
     {
         $owner = $this->ownerUser();
@@ -112,6 +118,7 @@ class CatalogCrudTest extends TestCase
         $this->actingAs($owner)->post('/units', [
             'name' => 'Box',
             'symbol' => 'box',
+            'type' => 'count',
             'is_active' => 1,
         ])->assertRedirect(route('units.index'));
 
@@ -120,6 +127,7 @@ class CatalogCrudTest extends TestCase
         $this->actingAs($owner)->put("/units/{$unit->id}", [
             'name' => 'Box Besar',
             'symbol' => 'bx',
+            'type' => 'count',
             'is_active' => 1,
         ])->assertRedirect(route('units.index'));
 
@@ -134,7 +142,7 @@ class CatalogCrudTest extends TestCase
 
     public function test_owner_can_crud_product(): void
     {
-        Storage::fake('public');
+        $this->fakePublicStorage();
         $owner = $this->ownerUser();
         [$category, $unit] = $this->catalogSeed();
 
@@ -218,7 +226,7 @@ class CatalogCrudTest extends TestCase
 
     public function test_product_edit_without_new_image_keeps_existing_image(): void
     {
-        Storage::fake('public');
+        $this->fakePublicStorage();
         $owner = $this->ownerUser();
         [$category, $unit] = $this->catalogSeed();
 
@@ -257,7 +265,7 @@ class CatalogCrudTest extends TestCase
 
     public function test_product_edit_with_new_image_uses_new_file_and_keeps_old_one(): void
     {
-        Storage::fake('public');
+        $this->fakePublicStorage();
         $owner = $this->ownerUser();
         [$category, $unit] = $this->catalogSeed();
 
