@@ -1,4 +1,9 @@
 <x-app-layout>
+    @php
+        $unitName = $product->unit?->name ?? 'Satuan';
+        $unitSymbol = $product->unit?->symbol ?? 'unit';
+    @endphp
+
     <x-slot name="header">
         @include('layouts.partials.page-header', ['title' => 'Pembelian Stok', 'subtitle' => 'Tambah stok sekaligus catat arus kas pembelian.', 'icon' => 'bi-cart-plus'])
     </x-slot>
@@ -15,12 +20,12 @@
                     <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', (string) \Illuminate\Support\Str::uuid()) }}">
                     <div class="row g-3">
                         <div class="col-md-6">
-                            <label class="form-label" for="quantity">Jumlah stok (kg)</label>
+                            <label class="form-label" for="quantity">Jumlah stok ({{ $unitName }})</label>
                             <input type="number" step="0.001" min="0.001" name="quantity" id="quantity" class="form-control @error('quantity') is-invalid @enderror" value="{{ old('quantity') }}" required>
                             @error('quantity')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label" for="unit_cost">Harga beli per kg</label>
+                            <label class="form-label" for="unit_cost">Harga beli per {{ $unitSymbol }}</label>
                             <input type="text" inputmode="numeric" name="unit_cost" id="unit_cost" class="form-control rupiah-input @error('unit_cost') is-invalid @enderror" value="{{ old('unit_cost') }}" placeholder="Contoh: 25.000">
                             @error('unit_cost')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
@@ -54,4 +59,15 @@
             </div>
         </div>
     </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const currentStock = document.querySelector('.ui-banner .text-muted');
+            const unitSymbol = @json($unitSymbol);
+
+            if (currentStock) {
+                currentStock.textContent = currentStock.textContent.replace(/\s+kg$/, ` ${unitSymbol}`);
+            }
+        });
+    </script>
 </x-app-layout>

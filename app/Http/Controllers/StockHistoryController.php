@@ -18,7 +18,7 @@ class StockHistoryController extends Controller
     {
         $outlet = $this->singleOutletService->getDefaultOutlet();
 
-        $historyQuery = StockHistory::with(['outlet', 'product', 'user'])
+        $historyQuery = StockHistory::with(['outlet', 'product.unit', 'user'])
             ->where('outlet_id', $outlet->id)
             ->when($request->filled('search'), function ($query) use ($request): void {
                 $search = $request->string('search')->toString();

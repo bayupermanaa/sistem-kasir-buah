@@ -132,10 +132,10 @@
             <div class="card ui-stat-card h-100">
                 <div class="card-body">
                     <div class="d-flex align-items-center justify-content-between mb-2">
-                        <span class="ui-summary-label">Total Berat / Item</span>
+                        <span class="ui-summary-label">Total Kuantitas / Item</span>
                         <span class="ui-kpi-icon"><i class="bi bi-box"></i></span>
                     </div>
-                    <div class="ui-summary-value">{{ number_format((float) $summary['total_weight'], 3, ',', '.') }} kg</div>
+                    <div class="ui-summary-value">{{ number_format((float) $summary['total_weight'], 3, ',', '.') }}</div>
                     <div class="ui-summary-note">{{ number_format((int) $summary['total_item_lines'], 0, ',', '.') }} item terjual</div>
                 </div>
             </div>
@@ -210,7 +210,7 @@
                                     <td>{{ $loop->iteration }}</td>
                                     <td class="fw-semibold">{{ $product->name }}</td>
                                     <td>{{ $product->category_name }}</td>
-                                    <td class="text-end">{{ number_format((float) $product->total_weight, 3, ',', '.') }} kg</td>
+                                    <td class="text-end">{{ number_format((float) $product->total_weight, 3, ',', '.') }} {{ $product->unit_symbol ?? 'unit' }}</td>
                                     <td class="text-end">{{ number_format((int) $product->transaction_count, 0, ',', '.') }}</td>
                                     <td class="text-end">{{ $formatRupiah($product->total_sales) }}</td>
                                 </tr>

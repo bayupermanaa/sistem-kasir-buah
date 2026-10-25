@@ -62,7 +62,7 @@
                             <td class="text-nowrap">{{ $history->created_at->format('d/m/Y H:i') }}</td>
                             <td>
                                 <div class="fw-semibold">{{ $history->product?->name }}</div>
-                                <div class="text-muted small">{{ $history->product?->code }}</div>
+                                <div class="text-muted small">{{ $history->product?->code }} · {{ $history->product?->unit?->symbol ?? 'unit' }}</div>
                             </td>
                             <td>{{ $history->user?->name }}</td>
                             <td>
@@ -71,13 +71,13 @@
                                     {{ $history->type_label }}
                                 </span>
                             </td>
-                            <td class="text-end text-muted">{{ number_format((float) $history->quantity_before, 3, ',', '.') }}</td>
+                            <td class="text-end text-muted">{{ number_format((float) $history->quantity_before, 3, ',', '.') }} {{ $history->product?->unit?->symbol ?? 'unit' }}</td>
                             <td class="text-end">
                                 <span class="fw-semibold {{ $history->quantity_change_class }}">
-                                    {{ $history->formatted_quantity_change }}
+                                    {{ $history->formatted_quantity_change }} {{ $history->product?->unit?->symbol ?? 'unit' }}
                                 </span>
                             </td>
-                            <td class="text-end text-muted">{{ number_format((float) $history->quantity_after, 3, ',', '.') }}</td>
+                            <td class="text-end text-muted">{{ number_format((float) $history->quantity_after, 3, ',', '.') }} {{ $history->product?->unit?->symbol ?? 'unit' }}</td>
                             <td>{{ $history->reason ?: '-' }}</td>
                         </tr>
                     @empty

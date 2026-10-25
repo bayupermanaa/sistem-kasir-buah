@@ -123,6 +123,21 @@ class StockPurchaseAccountingTest extends TestCase
             ->assertDontSee('supplier_id');
     }
 
+    public function test_purchase_form_uses_the_product_unit_for_quantity_and_cost_labels(): void
+    {
+        $owner = $this->owner();
+        $product = $this->product();
+        $product->unit()->update(['name' => 'Gelas', 'symbol' => 'gelas']);
+
+        $this->actingAs($owner)
+            ->get(route('stocks.purchase.create', $product))
+            ->assertOk()
+            ->assertSee('Jumlah stok (Gelas)')
+            ->assertSee('Harga beli per gelas')
+            ->assertDontSee('Jumlah stok (kg)')
+            ->assertDontSee('Harga beli per kg');
+    }
+
     public function test_stock_service_rejects_credit_purchase_directly(): void
     {
         $owner = $this->owner();

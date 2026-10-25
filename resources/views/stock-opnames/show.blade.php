@@ -113,8 +113,8 @@
                                 <div class="fw-semibold">{{ $item->product?->name }}</div>
                                 <div class="text-muted small">{{ $item->product?->code }} &middot; {{ $item->product?->unit?->name }}</div>
                             </td>
-                            <td>{{ $formatQuantity($item->system_quantity) }}</td>
-                            <td>{{ $formatQuantity($item->physical_quantity) }}</td>
+                            <td>{{ $formatQuantity($item->system_quantity) }} {{ $item->product?->unit?->symbol ?? 'unit' }}</td>
+                            <td>{{ $formatQuantity($item->physical_quantity) }} {{ $item->product?->unit?->symbol ?? 'unit' }}</td>
                             <td>
                                 @if ($difference > 0)
                                     <span class="badge bg-success">+{{ $formatQuantity($difference) }}</span>

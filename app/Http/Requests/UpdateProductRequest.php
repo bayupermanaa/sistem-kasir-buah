@@ -2,11 +2,20 @@
 
 namespace App\Http\Requests;
 
+use App\Support\MoneyInput;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class UpdateProductRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        $this->merge([
+            'purchase_price' => MoneyInput::normalize($this->input('purchase_price')),
+            'selling_price' => MoneyInput::normalize($this->input('selling_price')),
+        ]);
+    }
+
     public function authorize(): bool
     {
         return true;

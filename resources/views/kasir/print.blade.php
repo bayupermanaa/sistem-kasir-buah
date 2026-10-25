@@ -113,7 +113,7 @@
                                     ({{ number_format((float) $item->weight_grams, 0, ',', '.') }} g)
                                 @endif
                             </div>
-                            <div>{{ $formatRupiah($item->price_per_unit) }}/kg</div>
+                            <div>{{ $formatRupiah($item->price_per_unit) }}/{{ $item->product?->unit?->symbol ?? 'unit' }}</div>
                         </td>
                     </tr>
                     <tr>

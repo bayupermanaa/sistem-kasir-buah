@@ -189,6 +189,33 @@ class CatalogCrudTest extends TestCase
             ->assertDontSee('Alpukat Premium Besar');
     }
 
+    public function test_product_prices_keep_rupiah_value_and_edit_form_does_not_scale_them_again(): void
+    {
+        $owner = $this->ownerUser();
+        [$category, $unit] = $this->catalogSeed();
+
+        $this->actingAs($owner)->post('/barang-stok', [
+            'name' => 'Jus Mangga',
+            'category_id' => $category->id,
+            'unit_id' => $unit->id,
+            'purchase_price' => '7.000',
+            'selling_price' => '15.000',
+            'is_active' => 1,
+        ])->assertRedirect(route('products.index'));
+
+        $product = Product::where('name', 'Jus Mangga')->firstOrFail();
+
+        $this->assertSame('7000.00', $product->purchase_price);
+        $this->assertSame('15000.00', $product->selling_price);
+
+        $this->actingAs($owner)->get("/barang-stok/{$product->id}/edit")
+            ->assertOk()
+            ->assertSee('7000.00', false)
+            ->assertSee('15000.00', false)
+            ->assertDontSee('700000.00', false)
+            ->assertSee('normalizeInitial', false);
+    }
+
     public function test_product_edit_without_new_image_keeps_existing_image(): void
     {
         Storage::fake('public');

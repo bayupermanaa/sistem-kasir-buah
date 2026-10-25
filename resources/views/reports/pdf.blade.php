@@ -57,8 +57,8 @@
             <tr>
                 <td class="label">Total Diskon</td>
                 <td class="value">{{ $formatRupiah($summary['total_discount']) }}</td>
-                <td class="label">Total Berat / Item</td>
-                <td class="value">{{ number_format((float) $summary['total_weight'], 3, ',', '.') }} kg / {{ number_format((int) $summary['total_item_lines'], 0, ',', '.') }} item</td>
+                <td class="label">Total Kuantitas / Item</td>
+                <td class="value">{{ number_format((float) $summary['total_weight'], 3, ',', '.') }} / {{ number_format((int) $summary['total_item_lines'], 0, ',', '.') }} item</td>
             </tr>
             <tr>
                 <td class="label">Rata-rata Transaksi</td>
@@ -128,7 +128,7 @@
                         <td>{{ $loop->iteration }}</td>
                         <td>{{ $product->name }}</td>
                         <td>{{ $product->category_name }}</td>
-                        <td class="text-right">{{ number_format((float) $product->total_weight, 3, ',', '.') }} kg</td>
+                        <td class="text-right">{{ number_format((float) $product->total_weight, 3, ',', '.') }} {{ $product->unit_symbol ?? 'unit' }}</td>
                         <td class="text-right">{{ number_format((int) $product->transaction_count, 0, ',', '.') }}</td>
                         <td class="text-right">{{ $formatRupiah($product->total_sales) }}</td>
                     </tr>

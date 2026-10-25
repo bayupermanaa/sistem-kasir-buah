@@ -143,12 +143,12 @@
 
                                 <div class="d-flex flex-wrap gap-2 align-items-center">
                                     <span class="badge ui-badge-soft-primary">Kode {{ $product->code }}</span>
-                                    <span class="badge ui-badge-soft-warning">Stok {{ number_format((float) $stock->quantity, 3, ',', '.') }} kg</span>
+                                    <span class="badge ui-badge-soft-warning">Stok {{ number_format((float) $stock->quantity, 3, ',', '.') }} {{ $product->unit?->symbol ?? 'unit' }}</span>
                                 </div>
 
                                 <div class="d-flex justify-content-between small">
                                     <span class="text-muted">Harga jual</span>
-                                    <span class="fw-semibold">{{ $formatRupiah($product->selling_price) }}/kg</span>
+                                    <span class="fw-semibold">{{ $formatRupiah($product->selling_price) }}/{{ $product->unit?->symbol ?? 'unit' }}</span>
                                 </div>
 
                                 <button
@@ -668,7 +668,7 @@
                     row.innerHTML = `
                         <td>
                             <div class="ui-cart-item-title">${item.name}</div>
-                            <div class="ui-cart-item-meta">${formatKg(item.quantity_kg)} kg (${formatGrams(item.weight_grams)} g) &middot; ${formatRupiah(item.price)}/kg</div>
+                            <div class="ui-cart-item-meta">${formatKg(item.quantity_kg)} ${item.unit_symbol || 'unit'} (${formatGrams(item.weight_grams)} g) &middot; ${formatRupiah(item.price)}/${item.unit_symbol || 'unit'}</div>
                         </td>
                         <td class="text-end fw-semibold">${formatRupiah(item.subtotal)}</td>
                         <td class="text-end">
@@ -729,10 +729,10 @@
                 setModalMode(index !== null);
                 modalStockId.value = product.stock_id;
                 modalProductName.textContent = product.name;
-                modalProductMeta.textContent = `${product.category ?? '-'} &middot; ${product.unit_symbol ?? '-'} &middot; ${formatRupiah(product.price)}/kg`;
+                        modalProductMeta.textContent = `${product.category ?? '-'} &middot; ${product.unit_symbol ?? '-'} &middot; ${formatRupiah(product.price)}/${product.unit_symbol ?? 'unit'}`;
                 modalStockBadge.className = `badge ${product.stock_badge}`;
                 modalStockBadge.textContent = product.stock_label;
-                modalSubtitle.textContent = `${product.code} &middot; Stok tersedia ${formatKg(product.stock)} kg`;
+                        modalSubtitle.textContent = `${product.code} &middot; Stok tersedia ${formatKg(product.stock)} ${product.unit_symbol ?? 'unit'}`;
 
                 const startingKg = index !== null && cart[index]
                     ? Number(cart[index].quantity_kg || cart[index].weight_grams / 1000 || 0.1)
@@ -776,6 +776,7 @@
                     stock_id: activeProduct.stock_id,
                     product_id: activeProduct.product_id,
                     name: activeProduct.name,
+                    unit_symbol: activeProduct.unit_symbol,
                     quantity_kg: kilograms,
                     weight_grams: grams,
                     price: Number(activeProduct.price || 0),

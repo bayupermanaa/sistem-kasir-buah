@@ -100,7 +100,7 @@
                                 <input type="hidden" name="items[{{ $index }}][product_id]" value="{{ $product?->id }}">
                                 <input type="hidden" name="items[{{ $index }}][snapshot_token]" value="{{ $stock->snapshot_token }}">
                             </td>
-                            <td class="text-end fw-semibold">{{ $formatQuantity($systemQuantity) }}</td>
+                            <td class="text-end fw-semibold">{{ $formatQuantity($systemQuantity) }} {{ $unitSymbol ?: 'unit' }}</td>
                             <td class="text-end" style="min-width: 11rem;">
                                 <input
                                     type="number"

@@ -73,7 +73,7 @@
                                             <div class="text-muted small">{{ $item->product?->category?->name }} &middot; {{ $item->product?->unit?->name }}</div>
                                         </td>
                                         <td class="text-end">{{ number_format((float) $item->quantity, 3, ',', '.') }} kg ({{ number_format((float) $item->weight_grams, 0, ',', '.') }} g)</td>
-                                        <td class="text-end">{{ $formatRupiah($item->price_per_unit) }}/kg</td>
+                                        <td class="text-end">{{ $formatRupiah($item->price_per_unit) }}/{{ $item->product?->unit?->symbol ?? 'unit' }}</td>
                                         <td class="text-end fw-semibold">{{ $formatRupiah($item->subtotal) }}</td>
                                     </tr>
                                 @endforeach

@@ -16,7 +16,7 @@
                 @if ($stock)
                     <div class="mt-2">
                         <span class="badge {{ $stock->statusBadgeClass() }}">{{ $stock->statusLabel() }}</span>
-                        <span class="badge ui-badge-soft-warning ms-1">Stok {{ number_format((float) $stock->quantity, 3, ',', '.') }} kg</span>
+                        <span class="badge ui-badge-soft-warning ms-1">Stok {{ number_format((float) $stock->quantity, 3, ',', '.') }} {{ $product->unit?->symbol ?? 'unit' }}</span>
                     </div>
                 @endif
             </div>
