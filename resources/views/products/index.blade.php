@@ -149,10 +149,12 @@
                                             Beli Stok
                                         </a>
                                     @endif
-                                    <a href="{{ route('stocks.adjust.create', $stock->product) }}" class="btn btn-sm btn-primary ui-action-icon-btn ui-table-action">
-                                        <i class="bi bi-sliders"></i>
-                                        Penyesuaian
-                                    </a>
+                                    @if (auth()->user()->role === 'owner')
+                                        <a href="{{ route('stocks.adjust.create', $stock->product) }}" class="btn btn-sm btn-primary ui-action-icon-btn ui-table-action">
+                                            <i class="bi bi-sliders"></i>
+                                            Penyesuaian
+                                        </a>
+                                    @endif
                                     @if (auth()->user()->role === 'owner')
                                         <a href="{{ route('stocks.minimum.edit', $stock) }}" class="btn btn-sm btn-outline-secondary ui-action-icon-btn ui-table-action">
                                             <i class="bi bi-exclamation-triangle"></i>

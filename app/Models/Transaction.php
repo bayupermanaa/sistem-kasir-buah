@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Transaction extends Model
 {
@@ -57,6 +58,16 @@ class Transaction extends Model
     public function items(): HasMany
     {
         return $this->hasMany(TransactionItem::class);
+    }
+
+    public function voidRecord(): HasOne
+    {
+        return $this->hasOne(TransactionVoid::class);
+    }
+
+    public function refund(): HasOne
+    {
+        return $this->hasOne(TransactionRefund::class);
     }
 
     public function getPaymentMethodLabelAttribute(): string

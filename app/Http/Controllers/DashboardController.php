@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\AccountingSetting;
 use App\Models\JournalEntry;
 use App\Models\OutletProductStock;
-use App\Models\SupplierPayable;
 use App\Models\Transaction;
 use App\Services\ProfitLossService;
 use App\Services\SingleOutletService;
@@ -81,10 +80,6 @@ class DashboardController extends Controller
                     })->orWhere('quantity', '<=', 0);
                 })
                 ->count(),
-            'outstandingPayables' => (float) SupplierPayable::query()
-                ->where('outlet_id', $outletId)
-                ->whereIn('status', ['open', 'partial'])
-                ->sum('outstanding_amount'),
             'salesTrend' => $salesTrend,
             'recentTransactions' => Transaction::query()
                 ->with('user:id,name')

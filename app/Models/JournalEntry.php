@@ -13,7 +13,7 @@ class JournalEntry extends Model
 
     protected $fillable = [
         'outlet_id', 'journal_date', 'reference_type', 'reference_id',
-        'journal_type', 'description', 'created_by',
+        'journal_type', 'description', 'created_by', 'reversal_of_id',
     ];
 
     protected $casts = ['journal_date' => 'date'];
@@ -31,5 +31,15 @@ class JournalEntry extends Model
     public function lines(): HasMany
     {
         return $this->hasMany(JournalLine::class);
+    }
+
+    public function reversedEntry(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'reversal_of_id');
+    }
+
+    public function reversalEntries(): HasMany
+    {
+        return $this->hasMany(self::class, 'reversal_of_id');
     }
 }

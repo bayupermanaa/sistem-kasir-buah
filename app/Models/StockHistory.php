@@ -13,7 +13,7 @@ class StockHistory extends Model
     public const TYPE_GROUPS = [
         'incoming' => [
             'label' => 'Stok Masuk',
-            'types' => ['initial_stock', 'restock', 'adjustment_in', 'return_in', 'transfer_in', 'purchase', 'stock_in'],
+            'types' => ['initial_stock', 'restock', 'adjustment_in', 'return_in', 'transfer_in', 'purchase', 'stock_in', 'sale_void'],
         ],
         'outgoing' => [
             'label' => 'Stok Keluar',
@@ -23,9 +23,9 @@ class StockHistory extends Model
             'label' => 'Penyesuaian',
             'types' => ['adjustment', 'adjustment_in', 'adjustment_out', 'damaged', 'processed'],
         ],
-        'stock_opname' => [
+            'stock_opname' => [
             'label' => 'Stock Opname',
-            'types' => ['stock_opname'],
+                'types' => ['stock_opname', 'stock_opname_correction'],
         ],
     ];
 
@@ -80,6 +80,16 @@ class StockHistory extends Model
             'icon' => 'bi-clipboard-check',
             'badge' => 'bg-primary',
         ],
+        'sale_void' => [
+            'label' => 'Void Penjualan',
+            'icon' => 'bi-arrow-counterclockwise',
+            'badge' => 'bg-danger',
+        ],
+        'stock_opname_correction' => [
+            'label' => 'Koreksi Stock Opname',
+            'icon' => 'bi-pencil-square',
+            'badge' => 'bg-primary',
+        ],
         'transfer_in' => [
             'label' => 'Transfer Masuk',
             'icon' => 'bi-arrow-down-left-circle',
@@ -99,6 +109,7 @@ class StockHistory extends Model
         'reference_type',
         'reference_id',
         'type',
+        'idempotency_key',
         'quantity_before',
         'quantity_change',
         'quantity_after',

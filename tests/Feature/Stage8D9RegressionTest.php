@@ -10,6 +10,7 @@ use App\Models\StockHistory;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\TransactionService;
+use App\Services\InventoryValuationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -74,21 +75,21 @@ class Stage8D9RegressionTest extends TestCase
         $this->actingAs($owner)->get('/riwayat-stok')->assertOk()->assertDontSee('value=return_in');
     }
 
-    public function test_product_without_purchase_price_can_be_created_and_sold_without_fake_profit(): void
+    public function test_product_without_purchase_price_is_rejected_without_fake_profit(): void
     {
         $owner = $this->owner();
         $product = $this->product();
         OutletProductStock::create(['outlet_id' => $owner->outlet_id, 'product_id' => $product->id, 'quantity' => 5, 'minimum_stock' => 0]);
 
-        $transaction = app(TransactionService::class)->store($owner, [
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+
+        app(TransactionService::class)->store($owner, [
             'payment_method' => 'cash',
             'cash_received' => 15000,
             'items' => [['product_id' => $product->id, 'weight_grams' => 1000]],
         ]);
 
-        $this->assertSame('15000.00', $transaction->total);
-        $this->assertDatabaseHas('products', ['id' => $product->id, 'purchase_price' => null]);
-        $this->actingAs($owner)->get(route('reports.profit-loss'))->assertOk()->assertSee('Perhitungan laba belum lengkap')->assertSee('Belum dapat dihitung');
+        $this->assertDatabaseCount('transactions', 0);
     }
 
     public function test_owner_can_record_stock_purchase_without_expense_double_entry(): void

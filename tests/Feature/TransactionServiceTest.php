@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\TransactionService;
+use App\Services\InventoryValuationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -68,12 +69,18 @@ class TransactionServiceTest extends TestCase
 
     private function createStock(Outlet $outlet, Product $product, float $quantity): OutletProductStock
     {
-        return OutletProductStock::create([
+        $stock = OutletProductStock::create([
             'outlet_id' => $outlet->id,
             'product_id' => $product->id,
             'quantity' => $quantity,
             'minimum_stock' => 0,
         ]);
+
+        if ($quantity > 0) {
+            app(InventoryValuationService::class)->receive($outlet, $product, (string) $quantity, (string) $product->purchase_price, 'test_opening', self::class, ($product->id * 1000) + $outlet->id);
+        }
+
+        return $stock;
     }
 
     private function ownerUser(): User
@@ -214,7 +221,7 @@ class TransactionServiceTest extends TestCase
             ],
         ]);
 
-        $this->assertSame(['0.100', '0.200'], $transaction->items->pluck('quantity')->all());
+        $this->assertSame(['0.300'], $transaction->items->pluck('quantity')->all());
         $this->assertSame('3000.03', $transaction->subtotal);
         $this->assertSame('0.700', OutletProductStock::firstOrFail()->quantity);
     }

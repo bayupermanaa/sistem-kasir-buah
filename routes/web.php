@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AssetController;
+use App\Http\Controllers\AccountingPeriodController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\OpeningBalanceController;
 use App\Http\Controllers\SupplierController;
@@ -8,6 +9,7 @@ use App\Http\Controllers\SupplierPayableController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CashierTransactionController;
 use App\Http\Controllers\TransactionHistoryController;
+use App\Http\Controllers\TransactionVoidController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SettingsController;
@@ -21,7 +23,7 @@ use App\Services\SalesReportService;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
 
-Route::redirect('/', '/login');
+Route::get('/', fn () => redirect()->route('login'));
 
 Route::get('/dashboard', [DashboardController::class, 'index'])
     ->middleware(['auth', 'role:owner'])
@@ -47,10 +49,14 @@ Route::middleware(['auth', 'role:owner'])->group(function () {
     Route::get('/laporan-laba-rugi', fn (Request $request, SalesReportService $service) => app(SalesReportController::class)->financial($request, $service, 'profit-loss'))->name('reports.profit-loss');
     Route::get('/laporan-arus-kas', fn (Request $request, SalesReportService $service) => app(SalesReportController::class)->financial($request, $service, 'cash-flow'))->name('reports.cash-flow');
     Route::get('/neraca', fn (Request $request, SalesReportService $service) => app(SalesReportController::class)->financial($request, $service, 'balance-sheet'))->name('reports.balance-sheet');
+    Route::post('/riwayat-transaksi/{transaction}/void', [TransactionVoidController::class, 'store'])->name('transactions.void');
+    Route::post('/riwayat-transaksi/{transaction}/refund', [TransactionVoidController::class, 'completeRefund'])->name('transactions.refunds.complete');
 
     Route::get('/pengaturan', [SettingsController::class, 'index'])->name('pengaturan');
     Route::get('/pengaturan/saldo-awal', [OpeningBalanceController::class, 'create'])->name('accounting.opening-balance.create');
     Route::post('/pengaturan/saldo-awal', [OpeningBalanceController::class, 'store'])->name('accounting.opening-balance.store');
+    Route::get('/pengaturan/tutup-periode', [AccountingPeriodController::class, 'index'])->name('accounting.period-closing.index');
+    Route::post('/pengaturan/tutup-periode', [AccountingPeriodController::class, 'close'])->name('accounting.period-closing.close');
     Route::put('/pengaturan/kasir/{cashier}/password', [SettingsController::class, 'updateCashierPassword'])
         ->whereNumber('cashier')
         ->name('pengaturan.cashiers.password.update');
@@ -58,12 +64,12 @@ Route::middleware(['auth', 'role:owner'])->group(function () {
 
 Route::middleware(['auth', 'role:owner,cashier'])->group(function () {
     Route::get('/barang-stok', [StockController::class, 'index'])->name('products.index');
-    Route::get('/barang-stok/{product}/adjust', [StockController::class, 'createAdjustmentForm'])->name('stocks.adjust.create');
-    Route::post('/barang-stok/{product}/adjust', [StockController::class, 'storeAdjustment'])->name('stocks.adjust.store');
     Route::get('/riwayat-stok', [StockHistoryController::class, 'index'])->name('stock.histories.index');
 });
 
 Route::middleware(['auth', 'role:owner'])->group(function () {
+    Route::get('/barang-stok/{product}/adjust', [StockController::class, 'createAdjustmentForm'])->name('stocks.adjust.create');
+    Route::post('/barang-stok/{product}/adjust', [StockController::class, 'storeAdjustment'])->name('stocks.adjust.store');
     Route::get('/pengeluaran/{expense}/edit', [ExpenseController::class, 'edit'])->name('expenses.edit');
     Route::put('/pengeluaran/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
     Route::delete('/pengeluaran/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
@@ -72,6 +78,8 @@ Route::middleware(['auth', 'role:owner'])->group(function () {
     Route::get('/stock-opname/create', [StockOpnameController::class, 'create'])->name('stock.opnames.create');
     Route::post('/stock-opname', [StockOpnameController::class, 'store'])->name('stock.opnames.store');
     Route::get('/stock-opname/{stockOpname}', [StockOpnameController::class, 'show'])->name('stock.opnames.show');
+    Route::get('/stock-opname/{stockOpname}/correction/create', [StockOpnameController::class, 'createCorrection'])->name('stock.opnames.corrections.create');
+    Route::post('/stock-opname/{stockOpname}/correction', [StockOpnameController::class, 'storeCorrection'])->name('stock.opnames.corrections.store');
 
     Route::get('/barang-stok/{product}/purchase', [StockController::class, 'createPurchase'])->name('stocks.purchase.create');
     Route::post('/barang-stok/{product}/purchase', [StockController::class, 'storePurchase'])->name('stocks.purchase.store');
@@ -85,13 +93,20 @@ Route::middleware(['auth', 'role:owner'])->group(function () {
     Route::get('/aset/{asset}/edit', [AssetController::class, 'edit'])->name('assets.edit');
     Route::put('/aset/{asset}', [AssetController::class, 'update'])->name('assets.update');
     Route::delete('/aset/{asset}', [AssetController::class, 'destroy'])->name('assets.destroy');
-    Route::resource('/suppliers', SupplierController::class)->except(['show'])->names('suppliers');
-    Route::get('/utang-usaha', [SupplierPayableController::class, 'index'])->name('payables.index');
-    Route::get('/utang-usaha/create', [SupplierPayableController::class, 'create'])->name('payables.create');
-    Route::post('/utang-usaha', [SupplierPayableController::class, 'store'])->name('payables.store');
-    Route::get('/utang-usaha/{payable}', [SupplierPayableController::class, 'show'])->name('payables.show');
-    Route::get('/utang-usaha/{payable}/bayar', [SupplierPayableController::class, 'pay'])->name('payables.pay');
-    Route::post('/utang-usaha/{payable}/bayar', [SupplierPayableController::class, 'storePayment'])->name('payables.payments.store');
+    Route::middleware('supplier-hidden')->group(function (): void {
+        Route::get('/suppliers', [SupplierController::class, 'index'])->name('suppliers.index');
+        Route::get('/utang-usaha', [SupplierPayableController::class, 'index'])->name('payables.index');
+        Route::get('/utang-usaha/{payable}', [SupplierPayableController::class, 'show'])->name('payables.show');
+        Route::get('/suppliers/create', [SupplierController::class, 'create'])->name('suppliers.create');
+        Route::post('/suppliers', [SupplierController::class, 'store'])->name('suppliers.store');
+        Route::get('/suppliers/{supplier}/edit', [SupplierController::class, 'edit'])->name('suppliers.edit');
+        Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->name('suppliers.update');
+        Route::delete('/suppliers/{supplier}', [SupplierController::class, 'destroy'])->name('suppliers.destroy');
+        Route::get('/utang-usaha/create', [SupplierPayableController::class, 'create'])->name('payables.create');
+        Route::post('/utang-usaha', [SupplierPayableController::class, 'store'])->name('payables.store');
+        Route::get('/utang-usaha/{payable}/bayar', [SupplierPayableController::class, 'pay'])->name('payables.pay');
+        Route::post('/utang-usaha/{payable}/bayar', [SupplierPayableController::class, 'storePayment'])->name('payables.payments.store');
+    });
 });
 
 Route::middleware(['auth', 'role:owner'])->group(function () {

@@ -76,7 +76,8 @@
         <div class="card-header bg-white border-0"><h2 class="h5 mb-0">KEWAJIBAN DAN EKUITAS</h2></div>
         <div class="card-body">
             <div class="row g-3">
-                <div class="col-md-4"><div class="ui-surface p-3 h-100"><div class="text-muted small">Kewajiban / Utang Supplier</div><div class="fs-4 fw-bold">{{ $formatRupiah($balance['liabilities']['total']) }}</div></div></div>
+                <div class="col-md-4"><div class="ui-surface p-3 h-100"><div class="text-muted small">Kewajiban Usaha</div><div class="fs-4 fw-bold">{{ $formatRupiah($balance['liabilities']['payable'] ?? $balance['liabilities']['total']) }}</div></div></div>
+                <div class="col-md-4"><div class="ui-surface p-3 h-100"><div class="text-muted small">Kewajiban Refund</div><div class="fs-4 fw-bold">{{ $formatRupiah($balance['liabilities']['refund_payable'] ?? '0.00') }}</div></div></div>
                 <div class="col-md-4"><div class="ui-surface p-3 h-100"><div class="text-muted small">Modal Pemilik</div><div class="fs-4 fw-bold">{{ $formatRupiah($equity['capital']) }}</div></div></div>
                 <div class="col-md-4"><div class="ui-surface p-3 h-100"><div class="text-muted small">Laba / Rugi Berjalan</div><div class="fs-4 fw-bold">{{ $formatRupiah($equity['current_profit']) }}</div></div></div>
             </div>

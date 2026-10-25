@@ -27,11 +27,17 @@
         </div>
     </div>
 
+    <div class="alert alert-info border-0 d-flex align-items-start gap-2" role="alert">
+        <i class="bi bi-journal-check mt-1"></i>
+        <div>Penyesuaian menggunakan biaya rata-rata persediaan dan otomatis dicatat ke riwayat stok, valuasi, serta jurnal pembukuan.</div>
+    </div>
+
     <div class="card ui-section-card">
         <div class="card-body p-4 p-lg-5">
             <form method="POST" action="{{ route('stocks.adjust.store', $product) }}" data-submit-loading>
                 @csrf
                 <input type="hidden" name="product_id" value="{{ $product->id }}">
+                <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
 
                 <div class="ui-form-section mb-0">
                     <div class="ui-form-section-heading">

@@ -8,6 +8,7 @@ use App\Models\Asset;
 use App\Models\AccountingSetting;
 use App\Services\AssetAccountingService;
 use App\Services\SingleOutletService;
+use App\Services\AccountingPeriodService;
 use App\Support\DecimalMath;
 use Illuminate\Support\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -20,6 +21,7 @@ class AssetController extends Controller
     public function __construct(
         private readonly SingleOutletService $singleOutletService,
         private readonly AssetAccountingService $assetAccountingService,
+        private readonly AccountingPeriodService $accountingPeriodService,
     )
     {
     }
@@ -82,6 +84,7 @@ class AssetController extends Controller
         $outlet = $this->singleOutletService->getDefaultOutlet();
 
         DB::transaction(function () use ($request, $outlet): void {
+            $this->accountingPeriodService->assertPostingAllowed($outlet, $request->date('purchase_date'), 'purchase_date');
             $purchasePrice = $request->string('purchase_price')->toString();
             $quantity = (int) $request->input('quantity');
 
@@ -140,6 +143,7 @@ class AssetController extends Controller
             $this->ensureDefaultOutletAsset($asset);
             abort_unless(! $this->assetAccountingService->hasJournal($asset), 422, 'Aset yang sudah dijurnal tidak dapat diedit.');
             $this->assertUpdatePolicy($request, $asset);
+            $this->accountingPeriodService->assertPostingAllowed($asset->outlet_id, $request->date('purchase_date'), 'purchase_date');
 
             $purchasePrice = $request->string('purchase_price')->toString();
             $quantity = (int) $request->input('quantity');
@@ -167,7 +171,10 @@ class AssetController extends Controller
         $this->ensureDefaultOutletAsset($asset);
         abort_unless(! $this->assetAccountingService->hasJournal($asset), 422, 'Aset yang sudah dijurnal tidak dapat dihapus.');
 
-        $asset->delete();
+        DB::transaction(function () use ($asset): void {
+            $this->accountingPeriodService->assertPostingAllowed($asset->outlet_id, $asset->purchase_date, 'purchase_date');
+            $asset->delete();
+        });
 
         return redirect()->route('assets.index')->with('success', 'Aset berhasil dihapus.');
     }

@@ -17,6 +17,11 @@ class RoleAccessTest extends TestCase
         $this->get('/dashboard')->assertRedirect('/login');
     }
 
+    public function test_root_redirects_to_login_route(): void
+    {
+        $this->get('/')->assertRedirect(route('login'));
+    }
+
     public function test_owner_can_access_all_main_routes(): void
     {
         $owner = User::factory()->create([

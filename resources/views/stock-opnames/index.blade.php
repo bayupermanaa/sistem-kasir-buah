@@ -33,6 +33,11 @@
         </div>
     </div>
 
+    <div class="alert alert-info border-0 d-flex align-items-start gap-2" role="alert">
+        <i class="bi bi-info-circle-fill mt-1"></i>
+        <div>Posting Stock Opname memperbarui stok, valuasi persediaan, dan jurnal secara atomik.</div>
+    </div>
+
     <div class="row g-3 mb-3">
         <div class="col-md-4">
             <div class="card ui-stat-card h-100">

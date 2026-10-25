@@ -10,7 +10,7 @@ class AdjustStockRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return $this->user()?->role === 'owner';
     }
 
     public function rules(): array
@@ -20,6 +20,7 @@ class AdjustStockRequest extends FormRequest
             'quantity' => ['required', 'numeric', 'min:0.001'],
             'reason' => ['required', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
+            'idempotency_key' => ['required', 'uuid', 'max:100'],
         ];
     }
 }

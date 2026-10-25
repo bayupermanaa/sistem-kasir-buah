@@ -34,12 +34,18 @@
         <div class="alert alert-warning border-0">{{ $message }}</div>
     @enderror
 
+    <div class="alert alert-info border-0 d-flex align-items-start gap-2" role="alert">
+        <i class="bi bi-info-circle-fill mt-1"></i>
+        <div>Selisih Stock Opname dicatat ke valuasi persediaan dan jurnal tanpa mengubah kas atau bank.</div>
+    </div>
+
     @error('items')
         <div class="alert alert-danger border-0">{{ $message }}</div>
     @enderror
 
     <form method="POST" action="{{ route('stock.opnames.store') }}" class="card ui-table-card border-0 shadow-sm" data-submit-loading>
         @csrf
+        <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', (string) \Illuminate\Support\Str::uuid()) }}">
 
         <div class="card-body border-bottom">
             <div class="row g-3 align-items-end">
@@ -92,6 +98,7 @@
                                     </div>
                                 </div>
                                 <input type="hidden" name="items[{{ $index }}][product_id]" value="{{ $product?->id }}">
+                                <input type="hidden" name="items[{{ $index }}][snapshot_token]" value="{{ $stock->snapshot_token }}">
                             </td>
                             <td class="text-end fw-semibold">{{ $formatQuantity($systemQuantity) }}</td>
                             <td class="text-end" style="min-width: 11rem;">

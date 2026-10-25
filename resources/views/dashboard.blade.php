@@ -1,6 +1,7 @@
 @php
     $formatRupiah = fn ($value): string => 'Rp '.number_format((float) $value, 0, ',', '.');
-    $maxTrendSales = max(1, (float) $salesTrend->max('total_sales'));
+    $maxTrendSales = (float) ($salesTrend->max('total_sales') ?? 0);
+    $trendScale = $maxTrendSales > 0 ? $maxTrendSales : 1;
 @endphp
 
 <x-app-layout>
@@ -43,16 +44,6 @@
                 </div>
             </div>
         </div>
-        <div class="col-sm-6 col-xl-3">
-            <div class="card ui-stat-card h-100 border-0">
-                <div class="card-body">
-                    <div class="ui-kpi-icon mb-3"><i class="bi bi-journal-text"></i></div>
-                    <div class="ui-summary-label">Utang Supplier</div>
-                    <div class="ui-summary-value">{{ $formatRupiah($outstandingPayables) }}</div>
-                    <div class="ui-summary-note">Saldo outstanding</div>
-                </div>
-            </div>
-        </div>
     </div>
 
     <div class="row g-4 mb-4">
@@ -69,7 +60,7 @@
                                 <div class="d-flex flex-column align-items-center gap-2 h-100">
                                     <small class="text-muted text-center">{{ $day['transaction_count'] }}</small>
                                     <div class="w-100 d-flex align-items-end justify-content-center" style="height: 9rem;">
-                                        <div class="bg-primary rounded-top w-75" style="height: {{ max(4, ($day['total_sales'] / $maxTrendSales) * 100) }}%;" title="{{ $formatRupiah($day['total_sales']) }}"></div>
+                                        <div class="bg-primary rounded-top w-75" style="height: {{ $maxTrendSales > 0 ? max(4, ($day['total_sales'] / $trendScale) * 100) : 0 }}%;" title="{{ $formatRupiah($day['total_sales']) }}"></div>
                                     </div>
                                     <small class="text-muted text-center">{{ $day['date']->translatedFormat('D d/m') }}</small>
                                 </div>

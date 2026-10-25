@@ -253,12 +253,16 @@ class FinancialReportTest extends TestCase
         $this->actingAs($data['owner'])->get(route('reports.cash-flow', $query))
             ->assertOk()
             ->assertSee('Laporan Arus Kas')
-            ->assertSee('Pembelian Aset');
+            ->assertSee('Pembelian Aset')
+            ->assertSee('Pembayaran Kewajiban Historis')
+            ->assertDontSee('Pembayaran Utang Supplier');
 
         $this->actingAs($data['owner'])->get(route('reports.balance-sheet', $query))
             ->assertOk()
             ->assertSee('Neraca')
-            ->assertSee('Neraca lengkap belum tersedia');
+            ->assertSee('Neraca lengkap belum tersedia')
+            ->assertSee('Kewajiban Usaha')
+            ->assertDontSee('Utang Supplier');
     }
     public function test_cashier_only_sees_sales_report_and_financial_sections_are_hidden(): void
     {

@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\AccountingSetting;
 use App\Models\Transaction;
 use App\Models\TransactionItem;
+use App\Models\TransactionVoid;
+use App\Models\JournalEntry;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
@@ -27,7 +29,7 @@ class SalesAccountingService
             return null;
         }
 
-        $transaction->loadMissing('items.product');
+        $transaction->loadMissing('items');
         $total = $this->parseAmount($transaction->total);
         if ($total <= 0) {
             throw ValidationException::withMessages(['transaction' => 'Total transaksi tidak valid untuk jurnal.']);
@@ -41,7 +43,7 @@ class SalesAccountingService
         ];
 
         $hppCents = $this->calculateHpp($transaction);
-        if ($hppCents !== null && $hppCents > 0) {
+        if ($hppCents > 0) {
             $lines[] = ['account_id' => $this->accountId('cost_of_goods_sold'), 'debit' => $this->formatCents($hppCents), 'credit' => '0.00', 'description' => 'HPP penjualan'];
             $lines[] = ['account_id' => $this->accountId('inventory'), 'debit' => '0.00', 'credit' => $this->formatCents($hppCents), 'description' => 'Pengurangan persediaan'];
         }
@@ -58,17 +60,77 @@ class SalesAccountingService
         );
     }
 
-    private function calculateHpp(Transaction $transaction): ?int
+    public function recordVoidReversal(Transaction $transaction, TransactionVoid $void, \App\Models\User $user): ?JournalEntry
     {
-        if ($transaction->items->contains(fn (TransactionItem $item): bool => $item->product?->purchase_price === null)) {
+        $original = JournalEntry::query()
+            ->with('lines.account')
+            ->where('outlet_id', $transaction->outlet_id)
+            ->where('reference_type', Transaction::class)
+            ->where('reference_id', $transaction->id)
+            ->where('journal_type', 'sale')
+            ->lockForUpdate()
+            ->first();
+
+        if (! $original) {
             return null;
+        }
+
+        if ($this->ledger->reversalExists($original->id)) {
+            throw ValidationException::withMessages(['transaction' => 'Jurnal transaksi ini sudah memiliki reversal.']);
+        }
+
+        $refundAccount = $this->accountId('refund_payable');
+        $lines = [];
+        $salesReversed = false;
+
+        foreach ($original->lines as $line) {
+            $accountSubtype = $line->account?->subtype;
+            if ($accountSubtype === 'sales' && (float) $line->credit > 0) {
+                $amount = $line->credit;
+                $lines[] = ['account_id' => $line->accounting_account_id, 'debit' => $amount, 'credit' => '0.00', 'description' => 'Pembalik penjualan'];
+                $lines[] = ['account_id' => $refundAccount, 'debit' => '0.00', 'credit' => $amount, 'description' => 'Kewajiban refund transaksi void'];
+                $salesReversed = true;
+                continue;
+            }
+
+            if ($accountSubtype === 'cost_of_goods_sold' && (float) $line->debit > 0) {
+                $lines[] = ['account_id' => $this->accountId('cost_of_goods_sold'), 'debit' => '0.00', 'credit' => $line->debit, 'description' => 'Pembalik HPP'];
+                continue;
+            }
+
+            if ($accountSubtype === 'inventory' && (float) $line->credit > 0) {
+                $lines[] = ['account_id' => $this->accountId('inventory'), 'debit' => $line->credit, 'credit' => '0.00', 'description' => 'Pemulihan persediaan'];
+            }
+        }
+
+        if (! $salesReversed) {
+            throw ValidationException::withMessages(['accounting' => 'Jurnal penjualan tidak memiliki baris penjualan yang valid.']);
+        }
+
+        return $this->ledger->createJournal(
+            outlet: $transaction->outlet_id,
+            journalDate: $void->voided_at->toDateString(),
+            journalType: 'sale_reversal',
+            description: 'Pembatalan penjualan '.$transaction->invoice_number,
+            lines: $lines,
+            createdBy: $user,
+            referenceType: TransactionVoid::class,
+            referenceId: $void->id,
+            reversalOfId: $original->id,
+        );
+    }
+
+    private function calculateHpp(Transaction $transaction): int
+    {
+        if ($transaction->items->isEmpty() || $transaction->items->contains(fn (TransactionItem $item): bool => $item->cost_per_unit === null || $item->hpp_amount === null)) {
+            throw ValidationException::withMessages([
+                'accounting' => 'Snapshot HPP transaksi belum tersedia; jurnal penjualan dibatalkan.',
+            ]);
         }
 
         $total = 0;
         foreach ($transaction->items as $item) {
-            $quantityThousand = $this->parseQuantity($item->quantity);
-            $purchasePriceCents = $this->parseAmount($item->product->purchase_price);
-            $total += intdiv(($quantityThousand * $purchasePriceCents) + 500, 1000);
+            $total += $this->parseAmount($item->hpp_amount);
         }
 
         return $total;

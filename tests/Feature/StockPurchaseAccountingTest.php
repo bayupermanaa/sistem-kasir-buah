@@ -110,7 +110,42 @@ class StockPurchaseAccountingTest extends TestCase
         $this->assertNull($purchase->payable);
     }
 
-    public function test_active_credit_purchase_creates_payable_without_cash_expense(): void
+    public function test_purchase_form_hides_supplier_and_credit_options(): void
+    {
+        $owner = $this->owner();
+        $product = $this->product();
+
+        $this->actingAs($owner)
+            ->get(route('stocks.purchase.create', $product))
+            ->assertOk()
+            ->assertDontSee('Supplier')
+            ->assertDontSee('Kredit / Utang Supplier')
+            ->assertDontSee('supplier_id');
+    }
+
+    public function test_stock_service_rejects_credit_purchase_directly(): void
+    {
+        $owner = $this->owner();
+        $product = $this->product();
+
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        app(\App\Services\StockService::class)->purchaseStock(
+            $owner,
+            Outlet::findOrFail($owner->outlet_id),
+            $product,
+            '1.000',
+            '10000.00',
+            '2026-12-02',
+            'credit',
+            null,
+            null,
+            null,
+            null,
+            (string) Str::uuid(),
+        );
+    }
+
+    public function test_credit_purchase_is_hidden_and_rejected_even_when_accounting_is_active(): void
     {
         $owner = $this->owner();
         $product = $this->product();
@@ -121,18 +156,14 @@ class StockPurchaseAccountingTest extends TestCase
         $this->actingAs($owner)->post(route('stocks.purchase.store', $product), [
             'quantity' => '3.000', 'unit_cost' => '12000.00', 'purchase_date' => '2026-12-02', 'payment_method' => 'credit',
             'supplier_id' => $supplier->id, 'invoice_number' => 'INV-KREDIT-001', 'due_date' => '2026-12-31',
-        ])->assertRedirect(route('products.index'));
+        ])->assertSessionHasErrors('payment_method');
 
-        $purchase = \App\Models\StockPurchase::firstOrFail();
-        $payable = SupplierPayable::firstOrFail();
-        $this->assertSame($supplier->id, $purchase->supplier_id);
-        $this->assertSame($purchase->id, $payable->source_id);
-        $this->assertSame('open', $payable->status);
-        $this->assertSame('36000.00', $payable->outstanding_amount);
-        $this->assertDatabaseMissing('expenses', ['description' => 'Utang pembelian stok']);
+        $this->assertDatabaseCount('stock_purchases', 0);
+        $this->assertDatabaseCount('supplier_payables', 0);
+        $this->assertSame('0.000', OutletProductStock::first()->quantity);
     }
 
-    public function test_credit_purchase_is_rejected_before_cutover_without_changes(): void
+    public function test_credit_purchase_is_rejected_without_changes(): void
     {
         $owner = $this->owner();
         $product = $this->product();
@@ -142,7 +173,7 @@ class StockPurchaseAccountingTest extends TestCase
         $this->actingAs($owner)->post(route('stocks.purchase.store', $product), [
             'quantity' => '2.000', 'unit_cost' => '10000.00', 'purchase_date' => '2026-12-02', 'payment_method' => 'credit',
             'supplier_id' => $supplier->id, 'due_date' => '2026-12-31',
-        ])->assertSessionHasErrors('accounting');
+        ])->assertSessionHasErrors('payment_method');
 
         $this->assertDatabaseCount('stock_purchases', 0);
         $this->assertDatabaseCount('supplier_payables', 0);

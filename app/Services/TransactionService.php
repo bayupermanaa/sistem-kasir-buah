@@ -11,6 +11,7 @@ use App\Support\DecimalMath;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Database\QueryException;
 use Illuminate\Validation\ValidationException;
 
 class TransactionService
@@ -19,6 +20,8 @@ class TransactionService
         private readonly StockService $stockService,
         private readonly SingleOutletService $singleOutletService,
         private readonly SalesAccountingService $salesAccountingService,
+        private readonly InventoryValuationService $inventoryValuationService,
+        private readonly AccountingPeriodService $accountingPeriodService,
     ) {
     }
 
@@ -45,6 +48,7 @@ class TransactionService
         try {
             return DB::transaction(function () use ($user, $data, $idempotencyKey): Transaction {
                 $outlet = $this->singleOutletService->getDefaultOutlet();
+                $this->accountingPeriodService->assertPostingAllowed($outlet, now()->toDateString());
                 $paymentMethod = (string) $data['payment_method'];
                 $items = $data['items'] ?? [];
 
@@ -79,26 +83,33 @@ class TransactionService
                         : null;
                     $pricePerUnit = DecimalMath::parse($product->selling_price, 2);
                     $lineSubtotal = DecimalMath::multiply($quantity, $pricePerUnit, 1000);
-                    $stock = $this->stockService->lockStock($outlet->id, $product->id);
-
-                    $stockQuantity = DecimalMath::parse($stock->quantity, 3);
-                    if ($stockQuantity < $quantity) {
-                        throw ValidationException::withMessages([
-                            "items.$index.product_id" => "Stok {$product->name} tidak cukup.",
-                        ]);
-                    }
-
                     $preparedItems[] = [
+                        'index' => $index,
                         'product' => $product,
                         'quantity' => $quantity,
                         'weight_grams' => $weightGrams,
                         'price_per_unit' => $pricePerUnit,
                         'subtotal' => $lineSubtotal,
-                        'stock' => $stock,
                     ];
 
                     $subtotal += $lineSubtotal;
                 }
+
+                $mergedItems = [];
+                foreach ($preparedItems as $preparedItem) {
+                    $productId = $preparedItem['product']->id;
+                    if (! isset($mergedItems[$productId])) {
+                        $mergedItems[$productId] = $preparedItem;
+                        continue;
+                    }
+
+                    $mergedItems[$productId]['quantity'] += $preparedItem['quantity'];
+                    $mergedItems[$productId]['weight_grams'] = $mergedItems[$productId]['weight_grams'] !== null && $preparedItem['weight_grams'] !== null
+                        ? $mergedItems[$productId]['weight_grams'] + $preparedItem['weight_grams']
+                        : null;
+                    $mergedItems[$productId]['subtotal'] += $preparedItem['subtotal'];
+                }
+                $preparedItems = array_values($mergedItems);
 
                 $subtotal = $subtotal;
                 $discount = $this->resolveDiscountAmount($data, $subtotal);
@@ -146,9 +157,36 @@ class TransactionService
                 if ($this->idempotencyColumnExists()) {
                     $transactionAttributes['idempotency_key'] = $idempotencyKey;
                 }
-                $transaction = Transaction::create($transactionAttributes);
+                try {
+                    $transaction = Transaction::create($transactionAttributes);
+                } catch (QueryException $exception) {
+                    if ($exception->getCode() === '23000' && $this->idempotencyColumnExists()) {
+                        throw ValidationException::withMessages([
+                            'transaction' => 'Transaksi yang sama sudah pernah diproses.',
+                        ]);
+                    }
 
-                foreach ($preparedItems as $preparedItem) {
+                    throw $exception;
+                }
+
+                foreach ($preparedItems as $index => $preparedItem) {
+                    try {
+                        $valuationMovement = $this->inventoryValuationService->issue(
+                            $outlet,
+                            $preparedItem['product'],
+                            DecimalMath::format($preparedItem['quantity'], 3),
+                            'sale',
+                            Transaction::class,
+                            $transaction->id,
+                            null,
+                            'HPP penjualan '.$transaction->invoice_number,
+                        );
+                    } catch (ValidationException $exception) {
+                        throw ValidationException::withMessages([
+                            "items.{$preparedItem['index']}.product_id" => "Biaya persediaan {$preparedItem['product']->name} belum tersedia atau stok valuasi tidak cukup.",
+                        ]);
+                    }
+
                     $stock = $this->stockService->lockStock($outlet->id, $preparedItem['product']->id);
                     $quantityBefore = DecimalMath::parse($stock->quantity, 3);
                     $quantityChange = -$preparedItem['quantity'];
@@ -169,6 +207,8 @@ class TransactionService
                         'quantity' => DecimalMath::format($preparedItem['quantity'], 3),
                         'weight_grams' => $preparedItem['weight_grams'],
                         'price_per_unit' => DecimalMath::format($preparedItem['price_per_unit'], 2),
+                        'cost_per_unit' => $valuationMovement->unit_cost,
+                        'hpp_amount' => DecimalMath::format(abs(DecimalMath::parse($valuationMovement->value_change, 2)), 2),
                         'subtotal' => DecimalMath::format($preparedItem['subtotal'], 2),
                     ]);
 

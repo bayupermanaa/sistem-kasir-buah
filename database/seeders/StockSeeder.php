@@ -42,6 +42,7 @@ class StockSeeder extends Seeder
                 quantity: $stockSeed['quantity'],
                 minimumStock: $stockSeed['minimum'],
                 reason: 'Stok awal seed',
+                allowUnvaluedBootstrap: true,
             );
         }
     }

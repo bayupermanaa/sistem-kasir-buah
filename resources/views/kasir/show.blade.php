@@ -34,6 +34,27 @@
                         </div>
                     </div>
 
+                    @if ($transaction->status === 'cancelled' && $transaction->voidRecord)
+                        <div class="alert alert-danger">
+                            <div class="fw-semibold"><i class="bi bi-x-circle me-1"></i>Transaksi dibatalkan</div>
+                            <div class="small">Alasan: {{ $transaction->voidRecord->reason }}</div>
+                            <div class="small text-muted">Oleh {{ $transaction->voidRecord->user?->name ?? '-' }} pada {{ $transaction->voidRecord->voided_at?->format('d/m/Y H:i') ?? '-' }}</div>
+                        </div>
+                    @endif
+
+                    @if ($transaction->status === 'cancelled' && $transaction->refund)
+                        <div class="alert {{ $transaction->refund->status === \App\Models\TransactionRefund::STATUS_COMPLETED ? 'alert-success' : 'alert-warning' }} small">
+                            <div class="fw-semibold">
+                                <i class="bi {{ $transaction->refund->status === \App\Models\TransactionRefund::STATUS_COMPLETED ? 'bi-check-circle' : 'bi-hourglass-split' }} me-1"></i>
+                                Refund {{ $transaction->refund->status === \App\Models\TransactionRefund::STATUS_COMPLETED ? 'selesai' : 'menunggu konfirmasi' }}
+                            </div>
+                            <div>Metode: {{ strtoupper($transaction->refund->method) }} &middot; Nominal: {{ $formatRupiah($transaction->refund->amount) }}</div>
+                            @if ($transaction->refund->status === \App\Models\TransactionRefund::STATUS_COMPLETED)
+                                <div class="text-muted">Dikonfirmasi oleh {{ $transaction->refund->confirmer?->name ?? '-' }} pada {{ $transaction->refund->confirmed_at?->format('d/m/Y H:i') ?? '-' }}</div>
+                            @endif
+                        </div>
+                    @endif
+
                     <div class="table-responsive">
                         <table class="table align-middle">
                             <thead>
@@ -97,8 +118,60 @@
                             <i class="bi bi-arrow-left me-1"></i>Kembali ke Kasir
                         </a>
                     </div>
+                    @if (auth()->user()?->role === 'owner' && $transaction->status === 'completed')
+                        <button type="button" class="btn btn-outline-danger w-100 mt-2" data-bs-toggle="modal" data-bs-target="#voidTransactionModal">
+                            <i class="bi bi-x-circle me-1"></i>Batalkan Transaksi
+                        </button>
+                    @endif
+                    @if (auth()->user()?->role === 'owner' && $transaction->status === 'cancelled' && $transaction->refund?->status === 'pending')
+                        <div class="alert alert-warning mt-3 mb-0 small">Void bukan bukti refund. Konfirmasi refund hanya setelah uang tunai benar-benar dikembalikan atau QRIS memiliki bukti dari penyedia.</div>
+                        <form method="POST" action="{{ route('transactions.refunds.complete', $transaction) }}" class="mt-2" data-submit-loading>
+                            @csrf
+                            <div class="row g-2">
+                                <div class="col-sm-4">
+                                    <label class="form-label small fw-semibold" for="refund_method">Metode refund</label>
+                                    <select class="form-select form-select-sm" id="refund_method" name="method" required>
+                                        <option value="cash" @selected($transaction->refund->method === 'cash')>Tunai</option>
+                                        <option value="qris" @selected($transaction->refund->method === 'qris')>QRIS</option>
+                                    </select>
+                                </div>
+                                <div class="col-sm-8">
+                                    <label class="form-label small fw-semibold" for="external_reference">Referensi bukti refund</label>
+                                    <input class="form-control form-control-sm" id="external_reference" name="external_reference" placeholder="Wajib untuk QRIS">
+                                </div>
+                            </div>
+                            <button class="btn btn-sm btn-outline-success w-100 mt-2" type="submit"><i class="bi bi-check-circle me-1"></i>Konfirmasi Refund Selesai</button>
+                        </form>
+                    @endif
                 </div>
             </div>
         </div>
     </div>
 </x-app-layout>
+
+@if (auth()->user()?->role === 'owner' && $transaction->status === 'completed')
+    <div class="modal fade" id="voidTransactionModal" tabindex="-1" aria-labelledby="voidTransactionModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form method="POST" action="{{ route('transactions.void', $transaction) }}" data-submit-loading>
+                    @csrf
+                    <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="voidTransactionModalLabel">Batalkan Transaksi?</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="text-muted">Transaksi dan item asli tetap disimpan sebagai audit trail. Stok akan dikembalikan satu kali.</p>
+                        <label class="form-label fw-semibold" for="void_reason">Alasan pembatalan</label>
+                        <textarea class="form-control" id="void_reason" name="reason" rows="3" required maxlength="1000"></textarea>
+                        @error('reason')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-danger"><i class="bi bi-x-circle me-1"></i>Ya, Batalkan</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+@endif

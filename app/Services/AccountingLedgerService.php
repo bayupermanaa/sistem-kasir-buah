@@ -9,12 +9,17 @@ use App\Models\JournalLine;
 use App\Models\Outlet;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class AccountingLedgerService
 {
+    public function __construct(private readonly AccountingPeriodService $accountingPeriodService)
+    {
+    }
+
     public function createJournal(
         Outlet|int $outlet,
         string|Carbon $journalDate,
@@ -24,6 +29,7 @@ class AccountingLedgerService
         ?User $createdBy = null,
         ?string $referenceType = null,
         ?int $referenceId = null,
+        ?int $reversalOfId = null,
     ): JournalEntry {
         $outletId = $outlet instanceof Outlet ? (int) $outlet->id : (int) $outlet;
         if ($outletId < 1 || ! Outlet::query()->whereKey($outletId)->exists()) {
@@ -33,8 +39,10 @@ class AccountingLedgerService
         $date = $journalDate instanceof Carbon ? $journalDate->toDateString() : Carbon::parse($journalDate)->toDateString();
         $normalizedLines = $this->normalizeLines($lines);
 
-        return DB::transaction(function () use ($outletId, $date, $journalType, $description, $normalizedLines, $createdBy, $referenceType, $referenceId): JournalEntry {
-            $cutoverDate = AccountingSetting::query()->where('outlet_id', $outletId)->value('cutover_date');
+        try {
+            return DB::transaction(function () use ($outletId, $date, $journalType, $description, $normalizedLines, $createdBy, $referenceType, $referenceId, $reversalOfId): JournalEntry {
+            $periodSetting = $this->accountingPeriodService->lockForPosting($outletId, $date);
+            $cutoverDate = $periodSetting?->cutover_date?->toDateString();
             if ($journalType !== 'opening_balance' && $cutoverDate && $date < Carbon::parse($cutoverDate)->toDateString()) {
                 throw ValidationException::withMessages(['journal_date' => 'Tanggal jurnal tidak boleh sebelum tanggal cutover.']);
             }
@@ -56,14 +64,29 @@ class AccountingLedgerService
                 'journal_type' => $journalType,
                 'description' => $description,
                 'created_by' => $createdBy?->id,
+                'reversal_of_id' => $reversalOfId,
             ]);
 
             foreach ($normalizedLines as $line) {
                 $entry->lines()->create($line);
             }
 
-            return $entry->load('lines.account');
-        });
+                return $entry->load('lines.account');
+            });
+        } catch (QueryException $exception) {
+            if ($exception->getCode() === '23000' && $referenceType !== null && $referenceId !== null) {
+                throw ValidationException::withMessages([
+                    'reference' => 'Jurnal untuk referensi tersebut sudah dibuat.',
+                ]);
+            }
+
+            throw $exception;
+        }
+    }
+
+    public function reversalExists(int $journalEntryId): bool
+    {
+        return JournalEntry::query()->where('reversal_of_id', $journalEntryId)->exists();
     }
 
     public function accountBalance(int $accountId, int $outletId, ?string $dateFrom = null, ?string $dateTo = null): array

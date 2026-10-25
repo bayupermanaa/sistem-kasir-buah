@@ -11,6 +11,7 @@ use App\Models\TransactionItem;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\TransactionService;
+use App\Services\InventoryValuationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -77,12 +78,20 @@ class CashierSearchAndReceiptTest extends TestCase
 
     private function createStock(Outlet $outlet, Product $product, float $quantity): OutletProductStock
     {
-        return OutletProductStock::create([
+        $stock = OutletProductStock::create([
             'outlet_id' => $outlet->id,
             'product_id' => $product->id,
             'quantity' => $quantity,
             'minimum_stock' => 0,
         ]);
+
+        if ($product->purchase_price !== null) {
+            if ($quantity > 0) {
+                app(InventoryValuationService::class)->receive($outlet, $product, (string) $quantity, (string) $product->purchase_price, 'test_opening', self::class, ($product->id * 1000) + $outlet->id);
+            }
+        }
+
+        return $stock;
     }
 
     private function cashierUser(Outlet $outlet): User

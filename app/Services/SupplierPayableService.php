@@ -19,6 +19,7 @@ class SupplierPayableService
     public function __construct(
         private readonly SingleOutletService $singleOutletService,
         private readonly AccountingLedgerService $ledger,
+        private readonly AccountingPeriodService $accountingPeriodService,
     ) {
     }
 
@@ -56,6 +57,7 @@ class SupplierPayableService
         }
 
         return DB::transaction(function () use ($outletId, $supplier, $data, $amount, $sourceType, $sourceId, $user): SupplierPayable {
+            $this->accountingPeriodService->assertPostingAllowed($outletId, Carbon::parse($data['debt_date'])->toDateString(), 'debt_date');
             return SupplierPayable::create([
             'outlet_id' => $outletId,
             'supplier_id' => $supplier->id,
@@ -174,6 +176,11 @@ class SupplierPayableService
             if (! $lockedPayable) {
                 abort(404);
             }
+            $this->accountingPeriodService->assertPostingAllowed(
+                (int) $lockedPayable->outlet_id,
+                Carbon::parse($data['payment_date'])->toDateString(),
+                'payment_date'
+            );
             if (PayablePayment::query()->where('idempotency_key', $data['idempotency_key'])->exists()) {
                 throw ValidationException::withMessages(['idempotency_key' => 'Pembayaran yang sama sudah diproses.']);
             }

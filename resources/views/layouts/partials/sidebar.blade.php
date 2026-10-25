@@ -12,10 +12,9 @@
         ['label' => 'Riwayat Transaksi', 'route' => 'transactions.index', 'icon' => 'bi-receipt-cutoff', 'placeholder' => false],
         ['label' => 'Pengeluaran', 'route' => 'expenses.index', 'icon' => 'bi-wallet2', 'placeholder' => false],
         ['label' => 'Aset', 'route' => 'assets.index', 'icon' => 'bi-safe2', 'placeholder' => false],
-        ['label' => 'Supplier', 'route' => 'suppliers.index', 'icon' => 'bi-truck', 'placeholder' => false],
-        ['label' => 'Utang Usaha', 'route' => 'payables.index', 'icon' => 'bi-journal-text', 'placeholder' => false],
         ['label' => 'Laporan', 'route' => 'reports.index', 'icon' => 'bi-bar-chart-line', 'placeholder' => false],
         ['label' => 'Pengaturan', 'route' => 'pengaturan', 'icon' => 'bi-gear', 'placeholder' => false],
+        ['label' => 'Tutup Periode', 'route' => 'accounting.period-closing.index', 'icon' => 'bi-calendar-check', 'placeholder' => false],
     ];
 
     $cashierMenus = [

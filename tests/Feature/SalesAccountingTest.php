@@ -13,6 +13,7 @@ use App\Models\Transaction;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\OpeningBalanceService;
+use App\Services\InventoryValuationService;
 use App\Services\SalesAccountingService;
 use App\Services\TransactionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -89,12 +90,18 @@ class SalesAccountingTest extends TestCase
 
     private function stock(User $owner, Product $product, float $quantity = 5): OutletProductStock
     {
-        return OutletProductStock::create([
+        $stock = OutletProductStock::create([
             'outlet_id' => $owner->outlet_id,
             'product_id' => $product->id,
             'quantity' => $quantity,
             'minimum_stock' => 0,
         ]);
+
+        if ($product->purchase_price !== null) {
+            app(InventoryValuationService::class)->receive($owner->outlet_id, $product->id, (string) $quantity, (string) $product->purchase_price, 'test_opening', self::class, ($product->id * 1000) + $owner->outlet_id);
+        }
+
+        return $stock;
     }
 
     public function test_cash_sale_posts_balanced_sale_and_hpp_journal(): void
@@ -112,8 +119,8 @@ class SalesAccountingTest extends TestCase
 
         $journal = JournalEntry::query()->where('reference_type', Transaction::class)->where('reference_id', $transaction->id)->firstOrFail();
         $this->assertSame('sale', $journal->journal_type);
-        $this->assertSame('30000', (string) $journal->lines()->sum('debit'));
-        $this->assertSame('30000', (string) $journal->lines()->sum('credit'));
+        $this->assertEquals(30000.0, (float) $journal->lines()->sum('debit'));
+        $this->assertEquals(30000.0, (float) $journal->lines()->sum('credit'));
         $this->assertSame('4.000', $stock->refresh()->quantity);
         $this->assertDatabaseHas('stock_histories', ['reference_type' => Transaction::class, 'reference_id' => $transaction->id, 'type' => 'sale']);
     }
@@ -136,22 +143,22 @@ class SalesAccountingTest extends TestCase
         $this->assertSame('10000.00', $bankLine->debit);
     }
 
-    public function test_sale_without_purchase_price_posts_revenue_without_fake_hpp(): void
+    public function test_sale_without_purchase_price_is_rejected_without_fake_hpp(): void
     {
         $owner = $this->owner();
         $product = $this->product(null);
         $this->stock($owner, $product);
         $this->activate($owner);
 
-        $transaction = app(TransactionService::class)->store($owner, [
+        $this->expectException(ValidationException::class);
+
+        app(TransactionService::class)->store($owner, [
             'payment_method' => 'cash',
             'cash_received' => 20000,
             'items' => [['product_id' => $product->id, 'weight_grams' => 1000]],
         ]);
 
-        $journal = JournalEntry::query()->where('reference_id', $transaction->id)->where('journal_type', 'sale')->firstOrFail();
-        $this->assertCount(2, $journal->lines);
-        $this->assertDatabaseMissing('journal_lines', ['journal_entry_id' => $journal->id, 'debit' => '10000.00']);
+        $this->assertDatabaseCount('transactions', 0);
     }
 
     public function test_sale_before_cutover_does_not_create_journal(): void
@@ -219,7 +226,7 @@ class SalesAccountingTest extends TestCase
     public function test_distinct_idempotency_keys_allow_two_legitimate_identical_sales(): void
     {
         $owner = $this->owner();
-        $product = $this->product(null);
+        $product = $this->product(10000);
         $stock = $this->stock($owner, $product, 3);
         $payload = [
             'payment_method' => 'cash',

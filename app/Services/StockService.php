@@ -7,9 +7,13 @@ use App\Models\OutletProductStock;
 use App\Models\Product;
 use App\Models\StockHistory;
 use App\Models\StockPurchase;
+use App\Models\Transaction;
 use App\Models\User;
+use App\Models\AccountingAccount;
+use App\Models\AccountingSetting;
 use App\Support\DecimalMath;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -18,18 +22,17 @@ class StockService
     public function __construct(
         private readonly SingleOutletService $singleOutletService,
         private readonly SupplierPayableService $supplierPayableService,
+        private readonly InventoryValuationService $inventoryValuationService,
+        private readonly AccountingLedgerService $accountingLedgerService,
+        private readonly AccountingPeriodService $accountingPeriodService,
     )
     {
     }
 
     public const MANUAL_TYPES = [
-        'restock',
         'adjustment_in',
         'adjustment_out',
         'damaged',
-        'processed',
-        'return_in',
-        'return_out',
     ];
 
     public const ALL_TYPES = [
@@ -39,6 +42,7 @@ class StockService
         'transfer_in',
         'transfer_out',
         'sale',
+        'sale_void',
     ];
 
     public function adjustStock(
@@ -50,8 +54,11 @@ class StockService
         string $reason,
         ?string $notes = null,
         ?string $referenceType = null,
-        ?int $referenceId = null
+        ?int $referenceId = null,
+        ?string $idempotencyKey = null,
     ): StockHistory {
+        $this->assertOwner($user);
+
         if (! in_array($type, self::MANUAL_TYPES, true)) {
             throw ValidationException::withMessages([
                 'type' => 'Jenis perubahan stok tidak diizinkan.',
@@ -64,9 +71,42 @@ class StockService
             ]);
         }
 
+        if (! $product->is_active) {
+            throw ValidationException::withMessages([
+                'product' => 'Produk nonaktif tidak dapat disesuaikan stoknya.',
+            ]);
+        }
+
+        if (! $idempotencyKey) {
+            throw ValidationException::withMessages([
+                'idempotency_key' => 'Idempotency key wajib diisi.',
+            ]);
+        }
+
         $this->assertUserCanAccessOutlet($user, $outlet);
 
-        return DB::transaction(function () use ($user, $outlet, $product, $type, $quantity, $reason, $notes, $referenceType, $referenceId): StockHistory {
+        return DB::transaction(function () use ($user, $outlet, $product, $type, $quantity, $reason, $notes, $referenceType, $referenceId, $idempotencyKey): StockHistory {
+            $this->accountingPeriodService->assertPostingAllowed($outlet, now()->toDateString(), 'accounting');
+            $journalDate = now()->toDateString();
+            $this->assertAdjustmentAccountingAvailable($outlet->id, $journalDate);
+            $accounts = $this->adjustmentAccounts($type);
+            $valuation = $this->inventoryValuationService->lockBalance($outlet, $product);
+            $averageCost = $valuation?->average_cost === null
+                ? null
+                : DecimalMath::parse($valuation->average_cost, 2);
+
+            if ($valuation === null || $averageCost === null || $averageCost <= 0) {
+                throw ValidationException::withMessages([
+                    'valuation' => 'Biaya rata-rata persediaan belum tersedia. Gunakan alur pembelian stok terlebih dahulu.',
+                ]);
+            }
+
+            if (StockHistory::query()->where('idempotency_key', $idempotencyKey)->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages([
+                    'idempotency_key' => 'Penyesuaian stok yang sama sudah diproses.',
+                ]);
+            }
+
             $stock = $this->lockStock($outlet->id, $product->id);
             $quantityValue = $this->positiveQuantity($quantity);
             $quantityBefore = DecimalMath::parse($stock->quantity, 3);
@@ -82,19 +122,75 @@ class StockService
             $stock->quantity = DecimalMath::format($quantityAfter, 3);
             $stock->save();
 
-            return StockHistory::create([
-                'outlet_id' => $outlet->id,
-                'product_id' => $product->id,
-                'user_id' => $user->id,
-                'reference_type' => $referenceType,
-                'reference_id' => $referenceId,
-                'type' => $type,
-                'quantity_before' => DecimalMath::format($quantityBefore, 3),
-                'quantity_change' => DecimalMath::format($change, 3),
-                'quantity_after' => DecimalMath::format($quantityAfter, 3),
-                'reason' => $reason,
-                'notes' => $notes,
-            ]);
+            try {
+                $history = StockHistory::create([
+                    'outlet_id' => $outlet->id,
+                    'product_id' => $product->id,
+                    'user_id' => $user->id,
+                    'reference_type' => $referenceType,
+                    'reference_id' => $referenceId,
+                    'type' => $type,
+                    'idempotency_key' => $idempotencyKey,
+                    'quantity_before' => DecimalMath::format($quantityBefore, 3),
+                    'quantity_change' => DecimalMath::format($change, 3),
+                    'quantity_after' => DecimalMath::format($quantityAfter, 3),
+                    'reason' => $reason,
+                    'notes' => $notes,
+                ]);
+            } catch (QueryException $exception) {
+                if ($exception->getCode() === '23000') {
+                    throw ValidationException::withMessages([
+                        'idempotency_key' => 'Penyesuaian stok yang sama sudah diproses.',
+                    ]);
+                }
+
+                throw $exception;
+            }
+
+            $movement = in_array($type, ['adjustment_in'], true)
+                ? $this->inventoryValuationService->receive(
+                    $outlet,
+                    $product,
+                    DecimalMath::format($quantityValue, 3),
+                    DecimalMath::format($averageCost, 2),
+                    $type,
+                    StockHistory::class,
+                    $history->id,
+                    $idempotencyKey,
+                    $reason,
+                )
+                : $this->inventoryValuationService->issue(
+                    $outlet,
+                    $product,
+                    DecimalMath::format($quantityValue, 3),
+                    $type,
+                    StockHistory::class,
+                    $history->id,
+                    $idempotencyKey,
+                    $reason,
+                );
+
+            $amount = DecimalMath::format(abs(DecimalMath::parse($movement->value_change, 2)), 2);
+            $this->accountingLedgerService->createJournal(
+                $outlet,
+                $journalDate,
+                'stock_adjustment',
+                'Penyesuaian stok: '.$reason,
+                $type === 'adjustment_in'
+                    ? [
+                        ['account_id' => $accounts['inventory'], 'debit' => $amount, 'credit' => '0.00', 'description' => 'Penambahan persediaan'],
+                        ['account_id' => $accounts['gain'], 'debit' => '0.00', 'credit' => $amount, 'description' => 'Keuntungan penyesuaian persediaan'],
+                    ]
+                    : [
+                        ['account_id' => $accounts['expense'], 'debit' => $amount, 'credit' => '0.00', 'description' => $type === 'damaged' ? 'Beban barang rusak' : 'Beban selisih stok'],
+                        ['account_id' => $accounts['inventory'], 'debit' => '0.00', 'credit' => $amount, 'description' => 'Pengurangan persediaan'],
+                    ],
+                $user,
+                StockHistory::class,
+                $history->id,
+            );
+
+            return $history;
         });
     }
 
@@ -105,8 +201,13 @@ class StockService
         mixed $quantity,
         mixed $minimumStock,
         ?string $reason = 'Initial stock',
-        ?string $notes = null
+        ?string $notes = null,
+        bool $allowUnvaluedBootstrap = false,
     ): StockHistory {
+        if (! $allowUnvaluedBootstrap) {
+            $this->assertValuationMutationFrozen();
+        }
+
         return DB::transaction(function () use ($user, $outlet, $product, $quantity, $minimumStock, $reason, $notes): StockHistory {
             $this->assertUserCanAccessOutlet($user, $outlet);
 
@@ -160,11 +261,23 @@ class StockService
         ?int $supplierId = null,
         ?string $invoiceNumber = null,
         ?string $dueDate = null,
+        ?string $idempotencyKey = null,
     ): StockPurchase
     {
         $this->assertUserCanAccessOutlet($user, $outlet);
 
-        return DB::transaction(function () use ($user, $outlet, $product, $quantity, $unitCost, $purchaseDate, $paymentMethod, $notes, $supplierId, $invoiceNumber, $dueDate): StockPurchase {
+        if (blank($idempotencyKey)) {
+            throw ValidationException::withMessages(['idempotency_key' => 'Idempotency key pembelian wajib diisi.']);
+        }
+
+        if ($paymentMethod === 'credit') {
+            throw ValidationException::withMessages([
+                'payment_method' => 'Pembelian kredit/utang supplier tidak tersedia pada sistem saat ini.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($user, $outlet, $product, $quantity, $unitCost, $purchaseDate, $paymentMethod, $notes, $supplierId, $invoiceNumber, $dueDate, $idempotencyKey): StockPurchase {
+            $this->accountingPeriodService->assertPostingAllowed($outlet, $purchaseDate, 'purchase_date');
             $accountingActive = $this->supplierPayableService->hasActiveAccounting($outlet->id);
             if ($accountingActive && ! in_array($paymentMethod, ['cash', 'qris', 'transfer', 'credit'], true)) {
                 throw ValidationException::withMessages(['payment_method' => 'Metode pembayaran wajib dipilih saat pembukuan aktif.']);
@@ -179,28 +292,53 @@ class StockService
                 throw ValidationException::withMessages(['accounting' => 'Pembukuan belum aktif. Pembelian kredit belum dapat digunakan.']);
             }
 
-            $stock = $this->lockStock($outlet->id, $product->id);
             $quantityValue = $this->positiveQuantity($quantity);
-            $unitCostValue = $unitCost === null ? null : $this->positiveMoney($unitCost);
+            $unitCostValue = $this->positiveMoney($unitCost);
+            if (StockPurchase::query()->where('idempotency_key', $idempotencyKey)->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages(['idempotency_key' => 'Pembelian stok yang sama sudah pernah diproses.']);
+            }
+
+            try {
+                $purchase = StockPurchase::create([
+                    'outlet_id' => $outlet->id,
+                    'product_id' => $product->id,
+                    'user_id' => $user->id,
+                    'supplier_id' => $supplierId,
+                    'invoice_number' => $invoiceNumber,
+                    'idempotency_key' => $idempotencyKey,
+                    'quantity' => DecimalMath::format($quantityValue, 3),
+                    'unit_cost' => DecimalMath::format($unitCostValue, 2),
+                    'total_cost' => DecimalMath::format(DecimalMath::multiply($quantityValue, $unitCostValue, 1000), 2),
+                    'purchase_date' => $purchaseDate,
+                    'due_date' => $dueDate,
+                    'payment_method' => $paymentMethod,
+                    'notes' => $notes,
+                ]);
+            } catch (QueryException $exception) {
+                if ($exception->getCode() === '23000') {
+                    throw ValidationException::withMessages(['idempotency_key' => 'Pembelian stok yang sama sudah diproses.']);
+                }
+
+                throw $exception;
+            }
+
+            $this->inventoryValuationService->receive(
+                $outlet,
+                $product,
+                DecimalMath::format($quantityValue, 3),
+                DecimalMath::format($unitCostValue, 2),
+                'stock_purchase',
+                StockPurchase::class,
+                $purchase->id,
+                null,
+                $notes,
+            );
+
+            $stock = $this->lockStock($outlet->id, $product->id);
             $before = DecimalMath::parse($stock->quantity, 3);
             $after = $before + $quantityValue;
             $stock->quantity = DecimalMath::format($after, 3);
             $stock->save();
-
-            $purchase = StockPurchase::create([
-                'outlet_id' => $outlet->id,
-                'product_id' => $product->id,
-                'user_id' => $user->id,
-                'supplier_id' => $supplierId,
-                'invoice_number' => $invoiceNumber,
-                'quantity' => DecimalMath::format($quantityValue, 3),
-                'unit_cost' => $unitCostValue === null ? null : DecimalMath::format($unitCostValue, 2),
-                'total_cost' => $unitCostValue === null ? null : DecimalMath::format(DecimalMath::multiply($quantityValue, $unitCostValue, 1000), 2),
-                'purchase_date' => $purchaseDate,
-                'due_date' => $dueDate,
-                'payment_method' => $paymentMethod,
-                'notes' => $notes,
-            ]);
 
             if ($accountingActive) {
                 if ($paymentMethod === 'credit') {
@@ -245,6 +383,50 @@ class StockService
         });
     }
 
+    public function restoreVoidedSale(User $user, Transaction $transaction): void
+    {
+        $this->assertUserCanAccessOutlet($user, $transaction->outlet);
+
+        $transaction->loadMissing('items');
+        $items = $transaction->items->sortBy('product_id')->values();
+
+        foreach ($items as $item) {
+            $existing = StockHistory::query()
+                ->where('outlet_id', $transaction->outlet_id)
+                ->where('product_id', $item->product_id)
+                ->where('reference_type', Transaction::class)
+                ->where('reference_id', $transaction->id)
+                ->where('type', 'sale_void')
+                ->lockForUpdate()
+                ->exists();
+
+            if ($existing) {
+                throw ValidationException::withMessages(['transaction' => 'Stok transaksi ini sudah pernah dikembalikan.']);
+            }
+
+            $stock = $this->lockStock($transaction->outlet_id, $item->product_id);
+            $before = DecimalMath::parse($stock->quantity, 3);
+            $change = DecimalMath::parse($item->quantity, 3);
+            $after = $before + $change;
+            $stock->quantity = DecimalMath::format($after, 3);
+            $stock->save();
+
+            StockHistory::create([
+                'outlet_id' => $transaction->outlet_id,
+                'product_id' => $item->product_id,
+                'user_id' => $user->id,
+                'reference_type' => Transaction::class,
+                'reference_id' => $transaction->id,
+                'type' => 'sale_void',
+                'quantity_before' => DecimalMath::format($before, 3),
+                'quantity_change' => DecimalMath::format($change, 3),
+                'quantity_after' => DecimalMath::format($after, 3),
+                'reason' => 'Pembatalan transaksi '.$transaction->invoice_number,
+                'notes' => 'Stok dikembalikan melalui void transaksi.',
+            ]);
+        }
+    }
+
     public function lockStock(int $outletId, int $productId): OutletProductStock
     {
         $stock = OutletProductStock::where('outlet_id', $outletId)
@@ -267,6 +449,57 @@ class StockService
             ->where('product_id', $productId)
             ->lockForUpdate()
             ->firstOrFail();
+    }
+
+    public function assertValuationMutationFrozen(): void
+    {
+        throw ValidationException::withMessages([
+            'valuation' => 'Penyesuaian stok sementara dinonaktifkan sampai integrasi valuasi persediaan selesai.',
+        ]);
+    }
+
+    private function assertAdjustmentAccountingAvailable(int $outletId, string $journalDate): void
+    {
+        if (! $this->supplierPayableService->hasActiveAccounting($outletId)) {
+            throw ValidationException::withMessages([
+                'accounting' => 'Pembukuan belum aktif. Saldo awal dan tanggal cutover harus diposting sebelum penyesuaian stok.',
+            ]);
+        }
+
+        $setting = AccountingSetting::query()->where('outlet_id', $outletId)->first();
+        if ($setting?->closed_through_date && $journalDate <= $setting->closed_through_date->toDateString()) {
+            throw ValidationException::withMessages([
+                'accounting' => 'Periode akuntansi sudah ditutup sampai '.$setting->closed_through_date->format('d-m-Y').'.',
+            ]);
+        }
+    }
+
+    private function adjustmentAccounts(string $type): array
+    {
+        $codes = ['inventory' => '1100'];
+        if ($type === 'adjustment_in') {
+            $codes['gain'] = '4100';
+        } else {
+            $codes['expense'] = $type === 'damaged' ? '6100' : '6110';
+        }
+        $accounts = [];
+
+        foreach ($codes as $key => $code) {
+            $account = AccountingAccount::query()
+                ->where('code', $code)
+                ->where('is_active', true)
+                ->first();
+
+            if (! $account) {
+                throw ValidationException::withMessages([
+                    'accounting' => "Akun {$code} belum tersedia atau tidak aktif. Jalankan seeder akun setelah meninjau perubahan.",
+                ]);
+            }
+
+            $accounts[$key] = (int) $account->id;
+        }
+
+        return $accounts;
     }
 
     private function changeValue(string $type, int $quantity): int
@@ -327,5 +560,12 @@ class StockService
         }
 
         throw new AuthorizationException('Anda tidak memiliki akses ke toko ini.');
+    }
+
+    private function assertOwner(User $user): void
+    {
+        if ($user->role !== 'owner') {
+            throw new AuthorizationException('Hanya owner yang dapat melakukan penyesuaian stok manual.');
+        }
     }
 }

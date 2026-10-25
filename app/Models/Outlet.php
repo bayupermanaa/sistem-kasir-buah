@@ -54,6 +54,16 @@ class Outlet extends Model
         return $this->hasMany(StockPurchase::class);
     }
 
+    public function inventoryValuationBalances(): HasMany
+    {
+        return $this->hasMany(InventoryValuationBalance::class);
+    }
+
+    public function inventoryValuationMovements(): HasMany
+    {
+        return $this->hasMany(InventoryValuationMovement::class);
+    }
+
     public function supplierPayables(): HasMany
     {
         return $this->hasMany(SupplierPayable::class);

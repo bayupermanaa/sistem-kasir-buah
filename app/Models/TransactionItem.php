@@ -16,6 +16,8 @@ class TransactionItem extends Model
         'quantity',
         'weight_grams',
         'price_per_unit',
+        'cost_per_unit',
+        'hpp_amount',
         'subtotal',
     ];
 
@@ -23,6 +25,8 @@ class TransactionItem extends Model
         'quantity' => 'decimal:3',
         'weight_grams' => 'integer',
         'price_per_unit' => 'decimal:2',
+        'cost_per_unit' => 'decimal:2',
+        'hpp_amount' => 'decimal:2',
         'subtotal' => 'decimal:2',
     ];
 

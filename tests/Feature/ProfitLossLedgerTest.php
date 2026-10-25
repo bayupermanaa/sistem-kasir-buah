@@ -190,4 +190,104 @@ class ProfitLossLedgerTest extends TestCase
         $this->assertFalse($profitLoss['hpp_complete']);
         $this->assertContains('Produk HPP Tidak Diketahui', $profitLoss['missing_hpp_products']);
     }
+
+    public function test_valid_zero_hpp_snapshot_is_complete_even_when_product_price_is_missing(): void
+    {
+        $owner = $this->owner();
+        $this->activate($owner);
+        $category = Category::create(['name' => 'Kategori Snapshot', 'slug' => 'kategori-snapshot', 'is_active' => true]);
+        $unit = Unit::create(['name' => 'Unit Snapshot', 'symbol' => 'kg', 'is_active' => true]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'unit_id' => $unit->id,
+            'code' => 'HPP-SNAPSHOT-001',
+            'name' => 'Produk Snapshot Valid',
+            'purchase_price' => null,
+            'selling_price' => '100.00',
+            'is_active' => true,
+        ]);
+        $transaction = Transaction::create([
+            'invoice_number' => 'TRX-SNAPSHOT-001',
+            'outlet_id' => $owner->outlet_id,
+            'user_id' => $owner->id,
+            'subtotal' => '100.00',
+            'discount' => '0.00',
+            'total' => '100.00',
+            'payment_method' => 'cash',
+            'status' => 'completed',
+        ]);
+        $transaction->created_at = Carbon::parse('2026-01-05');
+        $transaction->updated_at = Carbon::parse('2026-01-05');
+        $transaction->save();
+        TransactionItem::create([
+            'transaction_id' => $transaction->id,
+            'product_id' => $product->id,
+            'quantity' => '1.000',
+            'weight_grams' => 1000,
+            'price_per_unit' => '100.00',
+            'cost_per_unit' => '0.00',
+            'hpp_amount' => '0.00',
+            'subtotal' => '100.00',
+        ]);
+        $this->journal($owner, 'sale', [
+            ['account_id' => $this->account('cash'), 'debit' => '100.00', 'credit' => '0.00'],
+            ['account_id' => $this->account('sales'), 'debit' => '0.00', 'credit' => '100.00'],
+        ], '2026-01-05');
+
+        $profitLoss = app(ProfitLossService::class)->build($owner->outlet_id, '2026-01-01', '2026-01-31');
+
+        $this->assertTrue($profitLoss['hpp_complete']);
+        $this->assertSame('0.00', $profitLoss['hpp']);
+        $this->assertSame('100.00', $profitLoss['gross_profit']);
+        $this->assertSame('100.00', $profitLoss['net_profit']);
+        $this->assertSame([], $profitLoss['missing_hpp_products']->all());
+    }
+
+    public function test_non_null_product_price_does_not_make_missing_snapshot_complete(): void
+    {
+        $owner = $this->owner();
+        $this->activate($owner);
+        $category = Category::create(['name' => 'Kategori Legacy', 'slug' => 'kategori-legacy', 'is_active' => true]);
+        $unit = Unit::create(['name' => 'Unit Legacy', 'symbol' => 'kg', 'is_active' => true]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'unit_id' => $unit->id,
+            'code' => 'HPP-LEGACY-001',
+            'name' => 'Produk Snapshot Legacy',
+            'purchase_price' => '50.00',
+            'selling_price' => '100.00',
+            'is_active' => true,
+        ]);
+        $transaction = Transaction::create([
+            'invoice_number' => 'TRX-LEGACY-001',
+            'outlet_id' => $owner->outlet_id,
+            'user_id' => $owner->id,
+            'subtotal' => '100.00',
+            'discount' => '0.00',
+            'total' => '100.00',
+            'payment_method' => 'cash',
+            'status' => 'completed',
+        ]);
+        $transaction->created_at = Carbon::parse('2026-01-05');
+        $transaction->updated_at = Carbon::parse('2026-01-05');
+        $transaction->save();
+        TransactionItem::create([
+            'transaction_id' => $transaction->id,
+            'product_id' => $product->id,
+            'quantity' => '1.000',
+            'weight_grams' => 1000,
+            'price_per_unit' => '100.00',
+            'subtotal' => '100.00',
+        ]);
+        $this->journal($owner, 'sale', [
+            ['account_id' => $this->account('cash'), 'debit' => '100.00', 'credit' => '0.00'],
+            ['account_id' => $this->account('sales'), 'debit' => '0.00', 'credit' => '100.00'],
+        ], '2026-01-05');
+
+        $profitLoss = app(ProfitLossService::class)->build($owner->outlet_id, '2026-01-01', '2026-01-31');
+
+        $this->assertFalse($profitLoss['hpp_complete']);
+        $this->assertNull($profitLoss['hpp']);
+        $this->assertContains('Produk Snapshot Legacy', $profitLoss['missing_hpp_products']);
+    }
 }

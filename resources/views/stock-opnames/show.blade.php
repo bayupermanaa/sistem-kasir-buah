@@ -70,9 +70,26 @@
             </div>
             <div class="text-lg-end">
                 <span class="badge bg-success fs-6">{{ $stockOpname->status_label }}</span>
+                @if ($stockOpname->status === 'completed' && $stockOpname->items->contains(fn ($item) => $item->corrections->isEmpty()))
+                    <a href="{{ route('stock.opnames.corrections.create', $stockOpname) }}" class="btn btn-sm btn-outline-primary ms-2"><i class="bi bi-pencil-square"></i> Koreksi</a>
+                @endif
             </div>
         </div>
     </div>
+
+    @if ($stockOpname->corrections->isNotEmpty())
+        <div class="card ui-table-card border-0 shadow-sm mb-3">
+            <div class="card-body"><h5 class="mb-3">Histori Koreksi</h5>
+                @foreach ($stockOpname->corrections as $correction)
+                    <div class="border rounded p-3 mb-2">
+                        <div class="fw-semibold">{{ $correction->correction_date?->translatedFormat('d M Y') }} · {{ $correction->creator?->name ?? '-' }}</div>
+                        <div class="text-muted">{{ $correction->reason }}</div>
+                        <div class="small mt-2">{{ $correction->items->count() }} item dikoreksi</div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
 
     <div class="card ui-table-card border-0 shadow-sm">
         <div class="table-responsive">

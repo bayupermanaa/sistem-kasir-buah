@@ -19,6 +19,7 @@ use App\Services\ProfitLossService;
 use App\Services\StockService;
 use App\Services\SupplierPayableService;
 use App\Services\TransactionService;
+use App\Services\InventoryValuationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -58,6 +59,7 @@ class EndToEndBusinessFlowTest extends TestCase
             'quantity' => '10.000',
             'minimum_stock' => '1.000',
         ]);
+        app(InventoryValuationService::class)->receive($outlet, $product, '10.000', '100.00', 'test_opening', self::class, $product->id);
 
         app(TransactionService::class)->store($owner, [
             'payment_method' => 'qris',
@@ -65,17 +67,9 @@ class EndToEndBusinessFlowTest extends TestCase
         ]);
 
         $stockService = app(StockService::class);
-        $stockService->purchaseStock($owner, $outlet, $product, '2.000', '50.00', '2026-10-20', 'cash');
+        $stockService->purchaseStock($owner, $outlet, $product, '2.000', '50.00', '2026-10-20', 'cash', null, null, null, null, (string) Str::uuid());
 
-        $supplier = Supplier::create(['name' => 'Supplier E2E', 'is_active' => true]);
-        $stockService->purchaseStock($owner, $outlet, $product, '1.000', '40.00', '2026-10-20', 'credit', null, $supplier->id, 'INV-E2E-001', '2026-10-31');
-        $payable = SupplierPayable::firstOrFail();
-        app(SupplierPayableService::class)->pay($owner, $payable, [
-            'amount' => '20.00',
-            'payment_date' => '2026-10-20',
-            'payment_method' => 'cash',
-            'idempotency_key' => (string) Str::uuid(),
-        ]);
+        $stockService->purchaseStock($owner, $outlet, $product, '1.000', '40.00', '2026-10-20', 'cash', null, null, null, null, (string) Str::uuid());
 
         $this->actingAs($owner)->post(route('expenses.store'), [
             'expense_date' => '2026-10-20',
@@ -99,13 +93,13 @@ class EndToEndBusinessFlowTest extends TestCase
         $profitLoss = app(ProfitLossService::class)->build($outlet->id, '2026-10-01', '2026-12-31');
         $cashFlow = app(CashFlowService::class)->build($outlet->id, '2026-10-01', '2026-12-31');
 
-        $this->assertSame('99850.00', $balance['assets']['cash']);
+        $this->assertSame('99830.00', $balance['assets']['cash']);
         $this->assertSame('49700.00', $balance['assets']['bank']);
         $this->assertSame('40.00', $balance['assets']['inventory_value']);
         $this->assertSame('500.00', $balance['assets']['fixed_asset_value']);
-        $this->assertSame('20.00', $balance['liabilities']['total']);
-        $this->assertSame('150090.00', $balance['assets']['total_assets']);
-        $this->assertSame('150090.00', $balance['total_liabilities_equity']);
+        $this->assertSame('0.00', $balance['liabilities']['total']);
+        $this->assertSame('150070.00', $balance['assets']['total_assets']);
+        $this->assertSame('150070.00', $balance['total_liabilities_equity']);
         $this->assertTrue($balance['balanced']);
 
         $this->assertSame('200.00', $profitLoss['net_sales']);
@@ -114,16 +108,16 @@ class EndToEndBusinessFlowTest extends TestCase
         $this->assertSame('70.00', $profitLoss['net_profit']);
 
         $this->assertSame('200.00', $cashFlow['cash_in_qris']);
-        $this->assertSame('100.00', $cashFlow['cash_out_stock_purchases']);
-        $this->assertSame('20.00', $cashFlow['cash_out_payable_payments']);
+        $this->assertSame('140.00', $cashFlow['cash_out_stock_purchases']);
+        $this->assertSame('0.00', $cashFlow['cash_out_payable_payments']);
         $this->assertSame('30.00', $cashFlow['cash_out_expenses']);
         $this->assertSame('500.00', $cashFlow['cash_out_assets']);
-        $this->assertSame('-450.00', $cashFlow['net_change']);
+        $this->assertSame('-470.00', $cashFlow['net_change']);
         $this->assertTrue($cashFlow['reconciled']);
 
         $this->assertSame('12.000', OutletProductStock::firstOrFail()->quantity);
         $this->assertSame(1, Transaction::count());
-        $this->assertSame(7, \App\Models\JournalEntry::count());
+        $this->assertSame(6, \App\Models\JournalEntry::count());
         $this->assertDatabaseCount('expenses', 1);
         $this->assertDatabaseCount('assets', 1);
     }

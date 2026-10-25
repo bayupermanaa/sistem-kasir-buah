@@ -28,6 +28,7 @@ class DashboardTest extends TestCase
             ->get('/dashboard')
             ->assertOk()
             ->assertSee('Rp 0')
+            ->assertSee('Nilai omzet tertinggi: Rp 0')
             ->assertSee('Belum ada transaksi selesai.')
             ->assertSee('Semua stok berada dalam kondisi aman.')
             ->assertSee('Accounting belum aktif.');
@@ -93,7 +94,7 @@ class DashboardTest extends TestCase
             ->assertOk()
             ->assertSee('Rp 25.000')
             ->assertSee('>1<', false)
-            ->assertSee('Rp 75.000')
+            ->assertDontSee('Utang Supplier')
             ->assertSee('Apel Dashboard')
             ->assertSee('Menipis')
             ->assertSee('TRX-DASH-001')

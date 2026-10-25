@@ -16,6 +16,12 @@ class ProfitLossService
         'operating_expense' => 'Beban Operasional',
     ];
 
+    private const OPTIONAL_ACCOUNT_SUBTYPES = [
+        'inventory_adjustment_gain' => 'Keuntungan Penyesuaian Persediaan',
+        'damaged_goods_expense' => 'Beban Barang Rusak',
+        'stock_adjustment_expense' => 'Beban Selisih Stok',
+    ];
+
     public function __construct(private readonly AccountingLedgerService $ledger)
     {
     }
@@ -45,7 +51,7 @@ class ProfitLossService
 
         $periodFrom = $requestedFrom && $requestedFrom > $cutoverDate ? $requestedFrom : $cutoverDate;
         $accounts = AccountingAccount::query()
-            ->whereIn('subtype', array_keys(self::ACCOUNT_SUBTYPES))
+            ->whereIn('subtype', array_keys(self::ACCOUNT_SUBTYPES + self::OPTIONAL_ACCOUNT_SUBTYPES))
             ->where('is_active', true)
             ->get()
             ->keyBy('subtype');
@@ -67,6 +73,11 @@ class ProfitLossService
         $revenue = -$rawBalances['sales'];
         $hpp = $rawBalances['cost_of_goods_sold'];
         $operatingExpenses = $rawBalances['operating_expense'];
+        $inventoryAdjustmentGain = $this->optionalBalance($accounts->get('inventory_adjustment_gain'), $outletId, $periodFrom, $requestedTo, true);
+        $damagedGoodsExpenses = $this->optionalBalance($accounts->get('damaged_goods_expense'), $outletId, $periodFrom, $requestedTo);
+        $stockAdjustmentExpenses = $this->optionalBalance($accounts->get('stock_adjustment_expense'), $outletId, $periodFrom, $requestedTo);
+        $totalExpenses = $hpp + $operatingExpenses + $damagedGoodsExpenses + $stockAdjustmentExpenses;
+        $totalRevenue = $revenue + $inventoryAdjustmentGain;
         $missingHppProducts = $this->missingHppProducts($outletId, $periodFrom, $requestedTo);
         $hppComplete = $missingHppProducts->isEmpty();
 
@@ -81,15 +92,30 @@ class ProfitLossService
             'discount_total' => null,
             'net_sales' => $this->formatCents($revenue),
             'hpp' => $hppComplete ? $this->formatCents($hpp) : null,
-            'gross_profit' => $hppComplete ? $this->formatCents($revenue - $hpp) : null,
+            'gross_profit' => $hppComplete ? $this->formatCents($totalRevenue - $hpp) : null,
             'operating_expenses' => $this->formatCents($operatingExpenses),
-            'net_profit' => $hppComplete ? $this->formatCents($revenue - $hpp - $operatingExpenses) : null,
+            'inventory_adjustment_gains' => $this->formatCents($inventoryAdjustmentGain),
+            'damaged_goods_expenses' => $this->formatCents($damagedGoodsExpenses),
+            'stock_adjustment_expenses' => $this->formatCents($stockAdjustmentExpenses),
+            'total_expenses' => $this->formatCents($totalExpenses),
+            'net_profit' => $hppComplete ? $this->formatCents($totalRevenue - $totalExpenses) : null,
             'hpp_complete' => $hppComplete,
             'missing_hpp_products' => $missingHppProducts,
             'coverage_note' => $requestedFrom && $requestedFrom < $cutoverDate
                 ? 'Periode sebelum cutover tidak dihitung dalam ledger; laporan dimulai dari tanggal cutover.'
                 : 'Laporan menggunakan jurnal ledger pada periode yang dipilih.',
         ];
+    }
+
+    private function optionalBalance(?AccountingAccount $account, int $outletId, string $dateFrom, string $dateTo, bool $creditNormal = false): int
+    {
+        if (! $account) {
+            return 0;
+        }
+
+        $balance = $this->parseAmount($this->ledger->accountBalance($account->id, $outletId, $dateFrom, $dateTo)['balance']);
+
+        return $creditNormal ? -$balance : $balance;
     }
 
     private function unavailable(string $periodFrom, string $periodTo, ?string $cutoverDate, string $note): array
@@ -123,7 +149,10 @@ class ProfitLossService
             ->where('transactions.status', 'completed')
             ->whereDate('transactions.created_at', '>=', $dateFrom)
             ->whereDate('transactions.created_at', '<=', $dateTo)
-            ->whereNull('products.purchase_price')
+            ->where(function ($query): void {
+                $query->whereNull('transaction_items.cost_per_unit')
+                    ->orWhereNull('transaction_items.hpp_amount');
+            })
             ->select(['products.name', 'transaction_items.product_id'])
             ->distinct()
             ->get()

@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreStockOpnameRequest;
+use App\Http\Requests\StoreStockOpnameCorrectionRequest;
 use App\Models\OutletProductStock;
 use App\Models\StockOpname;
 use App\Services\SingleOutletService;
 use App\Services\StockOpnameService;
+use App\Services\StockOpnameCorrectionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -15,6 +17,7 @@ class StockOpnameController extends Controller
 {
     public function __construct(
         private readonly StockOpnameService $stockOpnameService,
+        private readonly StockOpnameCorrectionService $stockOpnameCorrectionService,
         private readonly SingleOutletService $singleOutletService
     ) {
     }
@@ -62,6 +65,11 @@ class StockOpnameController extends Controller
             ->sortBy(fn (OutletProductStock $stock) => strtolower($stock->product?->name ?? ''))
             ->values();
 
+        $stocks->each(fn (OutletProductStock $stock): OutletProductStock => $stock->setAttribute(
+            'snapshot_token',
+            $this->stockOpnameService->snapshotForStock($stock)
+        ));
+
         return view('stock-opnames.create', [
             'outlet' => $outlet,
             'stocks' => $stocks,
@@ -87,8 +95,36 @@ class StockOpnameController extends Controller
                 'creator:id,name',
                 'items.product.unit',
                 'items.product.category',
+                'items.corrections.correction',
+                'corrections.creator:id,name',
+                'corrections.items.product',
             ]),
         ]);
+    }
+
+    public function createCorrection(StockOpname $stockOpname): View
+    {
+        $this->ensureDefaultOutletStockOpname($stockOpname);
+        abort_unless($stockOpname->status === 'completed', 422);
+
+        $stockOpname->load(['items.product.unit', 'items.product.category', 'items.corrections']);
+
+        return view('stock-opnames.correction-create', [
+            'stockOpname' => $stockOpname,
+        ]);
+    }
+
+    public function storeCorrection(StoreStockOpnameCorrectionRequest $request, StockOpname $stockOpname): RedirectResponse
+    {
+        $correction = $this->stockOpnameCorrectionService->store(
+            $request->user(),
+            $stockOpname,
+            $request->validated(),
+        );
+
+        return redirect()
+            ->route('stock.opnames.show', $stockOpname)
+            ->with('success', 'Koreksi Stock Opname berhasil disimpan.');
     }
 
     private function ensureDefaultOutletStockOpname(StockOpname $stockOpname): void

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AccountingAccount;
 use App\Models\AccountingSetting;
 use App\Models\JournalEntry;
+use App\Models\InventoryValuationBalance;
 use App\Models\TransactionItem;
 use Illuminate\Support\Carbon;
 
@@ -15,11 +16,17 @@ class BalanceSheetService
         'bank' => 'Bank/QRIS',
         'inventory' => 'Persediaan',
         'fixed_asset' => 'Aset Tetap',
-        'payable' => 'Utang Supplier',
+        'payable' => 'Kewajiban Usaha',
         'capital' => 'Modal Pemilik',
         'sales' => 'Penjualan',
         'cost_of_goods_sold' => 'HPP',
         'operating_expense' => 'Beban Operasional',
+    ];
+
+    private const OPTIONAL_ACCOUNT_SUBTYPES = [
+        'inventory_adjustment_gain',
+        'damaged_goods_expense',
+        'stock_adjustment_expense',
     ];
 
     public function __construct(private readonly AccountingLedgerService $ledger)
@@ -45,7 +52,7 @@ class BalanceSheetService
         }
 
         $accounts = AccountingAccount::query()
-            ->whereIn('subtype', array_keys(self::ACCOUNT_SUBTYPES))
+            ->whereIn('subtype', array_merge(array_keys(self::ACCOUNT_SUBTYPES), self::OPTIONAL_ACCOUNT_SUBTYPES, ['refund_payable']))
             ->where('is_active', true)
             ->get()
             ->keyBy('subtype');
@@ -67,15 +74,27 @@ class BalanceSheetService
                 : $rawBalance;
         }
 
+        $refundPayable = isset($accounts['refund_payable'])
+            ? -$this->parseAmount($this->ledger->accountBalance($accounts['refund_payable']->id, $outletId, $cutoverDate, $date)['balance'])
+            : 0;
+
         $missingHppProducts = $this->missingHppProducts($outletId, $cutoverDate, $date);
         $hppComplete = $missingHppProducts->isEmpty();
         $profit = $hppComplete
-            ? $balances['sales'] - $balances['cost_of_goods_sold'] - $balances['operating_expense']
+            ? $balances['sales']
+                + $this->optionalBalance($accounts->get('inventory_adjustment_gain'), $outletId, $cutoverDate, $date, true)
+                - $balances['cost_of_goods_sold']
+                - $balances['operating_expense']
+                - $this->optionalBalance($accounts->get('damaged_goods_expense'), $outletId, $cutoverDate, $date)
+                - $this->optionalBalance($accounts->get('stock_adjustment_expense'), $outletId, $cutoverDate, $date)
             : null;
+
+        $inventoryReconciliation = $this->inventoryReconciliation($outletId, $balances['inventory']);
 
         $totalAssets = $balances['cash'] + $balances['bank'] + $balances['inventory'] + $balances['fixed_asset'];
         $totalEquity = $profit === null ? null : $balances['capital'] + $profit;
-        $totalLiabilitiesEquity = $totalEquity === null ? null : $balances['payable'] + $totalEquity;
+        $totalLiabilities = $balances['payable'] + $refundPayable;
+        $totalLiabilitiesEquity = $totalEquity === null ? null : $totalLiabilities + $totalEquity;
         $difference = $totalLiabilitiesEquity === null ? null : $totalAssets - $totalLiabilitiesEquity;
 
         return [
@@ -95,9 +114,13 @@ class BalanceSheetService
                 'known_assets_total' => $this->formatCents($totalAssets),
                 'inventory_complete' => true,
                 'missing_inventory_products' => [],
+                'reconciled_value' => $inventoryReconciliation['value'],
+                'reconciliation_difference' => $inventoryReconciliation['difference'],
             ],
             'liabilities' => [
-                'total' => $this->formatCents($balances['payable']),
+                'payable' => $this->formatCents($balances['payable']),
+                'refund_payable' => $this->formatCents($refundPayable),
+                'total' => $this->formatCents($totalLiabilities),
             ],
             'equity' => [
                 'capital' => $this->formatCents($balances['capital']),
@@ -109,13 +132,41 @@ class BalanceSheetService
             'balanced' => $difference === 0 && $hppComplete,
             'hpp_complete' => $hppComplete,
             'missing_hpp_products' => $missingHppProducts->all(),
-            'missing' => $difference === 0 && $hppComplete ? [] : array_values(array_filter([
+            'inventory_reconciled' => $inventoryReconciliation['reconciled'],
+            'missing' => $difference === 0 && $hppComplete && $inventoryReconciliation['reconciled'] ? [] : array_values(array_filter([
                 $hppComplete ? null : 'HPP belum lengkap untuk: '.$missingHppProducts->implode(', '),
                 $difference === 0 ? null : 'Saldo akun belum seimbang.',
+                $inventoryReconciliation['reconciled'] ? null : 'Saldo persediaan ledger belum cocok dengan valuasi persediaan.',
             ])),
-            'note' => $difference === 0 && $hppComplete
+            'note' => $difference === 0 && $hppComplete && $inventoryReconciliation['reconciled']
                 ? 'Neraca dihitung dari saldo akun ledger sampai tanggal posisi laporan.'
                 : 'Neraca menampilkan saldo ledger, tetapi belum dapat dinyatakan lengkap atau seimbang.',
+        ];
+    }
+
+    private function optionalBalance(?AccountingAccount $account, int $outletId, string $dateFrom, string $dateTo, bool $creditNormal = false): int
+    {
+        if (! $account) {
+            return 0;
+        }
+
+        $balance = $this->parseAmount($this->ledger->accountBalance($account->id, $outletId, $dateFrom, $dateTo)['balance']);
+
+        return $creditNormal ? -$balance : $balance;
+    }
+
+    private function inventoryReconciliation(int $outletId, int $ledgerValue): array
+    {
+        $valuationValue = $this->parseAmount((string) InventoryValuationBalance::query()
+            ->where('outlet_id', $outletId)
+            ->sum('inventory_value'));
+        $hasValuationRows = InventoryValuationBalance::query()->where('outlet_id', $outletId)->exists();
+        $difference = $ledgerValue - $valuationValue;
+
+        return [
+            'value' => $this->formatCents($valuationValue),
+            'difference' => $this->formatSignedCents($difference),
+            'reconciled' => $hasValuationRows ? $difference === 0 : $ledgerValue === 0,
         ];
     }
 
@@ -160,7 +211,10 @@ class BalanceSheetService
             ->where('transactions.status', 'completed')
             ->whereDate('transactions.created_at', '>=', $cutoverDate)
             ->whereDate('transactions.created_at', '<=', $asOfDate)
-            ->whereNull('products.purchase_price')
+            ->where(function ($query): void {
+                $query->whereNull('transaction_items.cost_per_unit')
+                    ->orWhereNull('transaction_items.hpp_amount');
+            })
             ->select(['products.name', 'transaction_items.product_id'])
             ->distinct()
             ->get()

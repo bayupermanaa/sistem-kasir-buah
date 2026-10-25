@@ -36,6 +36,12 @@ return [
             'throw' => false,
         ],
 
+        'demo' => [
+            'driver' => 'local',
+            'root' => env('DEMO_STORAGE_PATH', storage_path('app/demo')),
+            'throw' => false,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

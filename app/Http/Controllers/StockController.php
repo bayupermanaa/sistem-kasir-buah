@@ -9,7 +9,6 @@ use App\Models\Category;
 use App\Models\OutletProductStock;
 use App\Models\Product;
 use App\Models\StockHistory;
-use App\Models\Supplier;
 use App\Services\SingleOutletService;
 use App\Services\StockService;
 use Illuminate\Http\RedirectResponse;
@@ -113,6 +112,7 @@ class StockController extends Controller
             quantity: $request->input('quantity'),
             reason: $request->string('reason')->toString(),
             notes: $request->filled('notes') ? $request->string('notes')->toString() : null,
+            idempotencyKey: $request->string('idempotency_key')->toString(),
         );
 
         return redirect()->route('products.index')->with('success', 'Penyesuaian stok berhasil disimpan.');
@@ -127,7 +127,6 @@ class StockController extends Controller
             'product' => $product,
             'stock' => $stock,
             'outlet' => $outlet,
-            'suppliers' => Supplier::query()->where('is_active', true)->orderBy('name')->get(),
         ]);
     }
 
@@ -144,6 +143,7 @@ class StockController extends Controller
             $request->filled('supplier_id') ? $request->integer('supplier_id') : null,
             $request->filled('invoice_number') ? $request->string('invoice_number')->toString() : null,
             $request->filled('due_date') ? $request->date('due_date')->toDateString() : null,
+            $request->string('idempotency_key')->toString(),
         );
 
         return redirect()->route('products.index')->with('success', 'Pembelian stok berhasil dicatat.');

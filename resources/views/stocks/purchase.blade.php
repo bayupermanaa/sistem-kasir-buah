@@ -12,6 +12,7 @@
                 </div>
                 <form method="POST" action="{{ route('stocks.purchase.store', $product) }}" data-submit-loading>
                     @csrf
+                    <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', (string) \Illuminate\Support\Str::uuid()) }}">
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label" for="quantity">Jumlah stok (kg)</label>
@@ -19,7 +20,7 @@
                             @error('quantity')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label" for="unit_cost">Harga beli per kg (opsional)</label>
+                            <label class="form-label" for="unit_cost">Harga beli per kg</label>
                             <input type="text" inputmode="numeric" name="unit_cost" id="unit_cost" class="form-control rupiah-input @error('unit_cost') is-invalid @enderror" value="{{ old('unit_cost') }}" placeholder="Contoh: 25.000">
                             @error('unit_cost')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
@@ -35,29 +36,8 @@
                                 <option value="cash" @selected(old('payment_method') === 'cash')>Tunai</option>
                                 <option value="qris" @selected(old('payment_method') === 'qris')>QRIS</option>
                                 <option value="transfer" @selected(old('payment_method') === 'transfer')>Transfer</option>
-                                <option value="credit" @selected(old('payment_method') === 'credit')>Kredit / Utang Supplier</option>
                             </select>
                             @error('payment_method')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                        </div>
-                        <div class="col-md-6 credit-fields d-none">
-                            <label class="form-label" for="supplier_id">Supplier</label>
-                            <select name="supplier_id" id="supplier_id" class="form-select @error('supplier_id') is-invalid @enderror">
-                                <option value="">Pilih supplier</option>
-                                @foreach ($suppliers as $supplier)
-                                    <option value="{{ $supplier->id }}" @selected((string) old('supplier_id') === (string) $supplier->id)>{{ $supplier->name }}</option>
-                                @endforeach
-                            </select>
-                            @error('supplier_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                        </div>
-                        <div class="col-md-6 credit-fields d-none">
-                            <label class="form-label" for="invoice_number">Nomor faktur <span class="text-muted">(opsional)</span></label>
-                            <input type="text" name="invoice_number" id="invoice_number" class="form-control @error('invoice_number') is-invalid @enderror" value="{{ old('invoice_number') }}">
-                            @error('invoice_number')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                        </div>
-                        <div class="col-md-6 credit-fields d-none">
-                            <label class="form-label" for="due_date">Jatuh tempo</label>
-                            <input type="date" name="due_date" id="due_date" class="form-control @error('due_date') is-invalid @enderror" value="{{ old('due_date') }}">
-                            @error('due_date')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
                         <div class="col-12">
                             <label class="form-label" for="notes">Catatan</label>
@@ -74,22 +54,4 @@
             </div>
         </div>
     </div>
-    @push('scripts')
-        <script>
-            document.addEventListener('DOMContentLoaded', () => {
-                const method = document.getElementById('payment_method');
-                const fields = document.querySelectorAll('.credit-fields');
-                const help = document.getElementById('purchaseHelp');
-                const toggle = () => {
-                    const credit = method.value === 'credit';
-                    fields.forEach((field) => field.classList.toggle('d-none', !credit));
-                    help.textContent = credit
-                        ? 'Pembelian kredit menambah stok dan utang supplier tanpa mengurangi kas.'
-                        : 'Pembelian stok menambah persediaan dan dicatat sebagai kas keluar pembelian stok, bukan Pengeluaran operasional.';
-                };
-                method.addEventListener('change', toggle);
-                toggle();
-            });
-        </script>
-    @endpush
 </x-app-layout>

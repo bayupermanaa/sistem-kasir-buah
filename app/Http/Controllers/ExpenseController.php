@@ -7,6 +7,7 @@ use App\Http\Requests\UpdateExpenseRequest;
 use App\Models\Expense;
 use App\Services\SingleOutletService;
 use App\Services\ExpenseAccountingService;
+use App\Services\AccountingPeriodService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -19,6 +20,7 @@ class ExpenseController extends Controller
     public function __construct(
         private readonly SingleOutletService $singleOutletService,
         private readonly ExpenseAccountingService $expenseAccountingService,
+        private readonly AccountingPeriodService $accountingPeriodService,
     )
     {
     }
@@ -90,6 +92,7 @@ class ExpenseController extends Controller
         }
 
         DB::transaction(function () use ($attributes): void {
+            $this->accountingPeriodService->assertPostingAllowed((int) $attributes['outlet_id'], $attributes['expense_date'], 'expense_date');
             $expense = Expense::create($attributes);
             $this->expenseAccountingService->recordExpense($expense->load('creator'));
         });
@@ -123,6 +126,7 @@ class ExpenseController extends Controller
             $attributes['payment_method'] = $request->filled('payment_method') ? $request->string('payment_method')->toString() : null;
         }
         DB::transaction(function () use ($expense, $attributes): void {
+            $this->accountingPeriodService->assertPostingAllowed((int) $expense->outlet_id, $attributes['expense_date'], 'expense_date');
             $expense->update($attributes);
             $this->expenseAccountingService->recordExpense($expense->fresh()->load('creator'));
         });
@@ -135,7 +139,10 @@ class ExpenseController extends Controller
         $this->ensureDefaultOutletExpense($expense);
         abort_unless(! $this->expenseAccountingService->hasJournal($expense), 422, 'Pengeluaran yang sudah dijurnal tidak dapat dihapus.');
 
-        $expense->delete();
+        DB::transaction(function () use ($expense): void {
+            $this->accountingPeriodService->assertPostingAllowed((int) $expense->outlet_id, $expense->expense_date, 'expense_date');
+            $expense->delete();
+        });
 
         return redirect()->route('expenses.index')->with('success', 'Pengeluaran berhasil dihapus.');
     }

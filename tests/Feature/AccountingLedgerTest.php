@@ -8,6 +8,7 @@ use App\Models\JournalEntry;
 use App\Models\Outlet;
 use App\Services\AccountingLedgerService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
@@ -100,6 +101,40 @@ class AccountingLedgerTest extends TestCase
         $service->createJournal($outlet, '2026-10-20', 'opening_balance', 'Duplikat', $lines, null, 'OpeningBalance', 1);
     }
 
+    public function test_same_reference_can_have_different_legitimate_journal_types(): void
+    {
+        $outlet = $this->outlet();
+        $accounts = $this->accounts();
+        $service = app(AccountingLedgerService::class);
+        $lines = [
+            ['account_id' => $accounts['cash']->id, 'debit' => '10.00', 'credit' => '0.00'],
+            ['account_id' => $accounts['capital']->id, 'debit' => '0.00', 'credit' => '10.00'],
+        ];
+
+        $service->createJournal($outlet, '2026-10-20', 'sale', 'Penjualan', $lines, null, 'Transaction', 77);
+        $service->createJournal($outlet, '2026-10-20', 'sale_reversal', 'Pembalik penjualan', $lines, null, 'Transaction', 77);
+
+        $this->assertSame(2, JournalEntry::where('reference_type', 'Transaction')->where('reference_id', 77)->count());
+    }
+
+    public function test_journal_reference_unique_index_exists_and_database_rejects_duplicate(): void
+    {
+        $outlet = $this->outlet();
+        $accounts = $this->accounts();
+        $service = app(AccountingLedgerService::class);
+        $lines = [
+            ['account_id' => $accounts['cash']->id, 'debit' => '10.00', 'credit' => '0.00'],
+            ['account_id' => $accounts['capital']->id, 'debit' => '0.00', 'credit' => '10.00'],
+        ];
+
+        $service->createJournal($outlet, '2026-10-20', 'sale', 'Penjualan', $lines, null, 'Transaction', 88);
+        $indexes = collect(Schema::getIndexes('journal_entries'));
+        $this->assertTrue($indexes->contains(fn (array $index): bool => $index['name'] === 'journal_entries_reference_unique'));
+
+        $this->expectException(ValidationException::class);
+        $service->createJournal($outlet, '2026-10-20', 'sale', 'Duplikat', $lines, null, 'Transaction', 88);
+    }
+
     public function test_inactive_account_is_rejected(): void
     {
         $outlet = $this->outlet();
@@ -152,5 +187,36 @@ class AccountingLedgerTest extends TestCase
 
         $this->assertDatabaseCount('transactions', 0);
         $this->assertDatabaseCount('transaction_items', 0);
+    }
+
+    public function test_journal_date_on_or_before_closed_period_is_rejected_and_after_date_is_allowed(): void
+    {
+        $outlet = $this->outlet();
+        $accounts = $this->accounts();
+        $setting = AccountingSetting::create([
+            'outlet_id' => $outlet->id,
+            'cutover_date' => '2026-10-01',
+            'closed_through_date' => '2026-10-20',
+        ]);
+        $service = app(AccountingLedgerService::class);
+        $lines = [
+            ['account_id' => $accounts['cash']->id, 'debit' => '10.00', 'credit' => '0.00'],
+            ['account_id' => $accounts['capital']->id, 'debit' => '0.00', 'credit' => '10.00'],
+        ];
+
+        foreach (['2026-10-20', '2026-10-19'] as $date) {
+            try {
+                $service->createJournal($outlet, $date, 'test', 'Periode tertutup', $lines);
+                $this->fail('Posting pada periode tertutup seharusnya ditolak.');
+            } catch (ValidationException $exception) {
+                $this->assertArrayHasKey('journal_date', $exception->errors());
+            }
+        }
+
+        $entry = $service->createJournal($outlet, '2026-10-21', 'test', 'Periode terbuka', $lines);
+
+        $this->assertSame('2026-10-21', $entry->journal_date->toDateString());
+        $this->assertSame('2026-10-20', $setting->fresh()->closed_through_date->toDateString());
+        $this->assertDatabaseCount('journal_entries', 1);
     }
 }

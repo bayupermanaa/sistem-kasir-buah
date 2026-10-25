@@ -77,7 +77,7 @@ class CashierTransactionController extends Controller
         $this->authorizeTransactionAccess($request, $transaction);
 
         return view('kasir.show', [
-            'transaction' => $transaction->load(['outlet', 'user', 'items.product.category', 'items.product.unit']),
+            'transaction' => $transaction->load(['outlet', 'user', 'items.product.category', 'items.product.unit', 'refund.confirmer', 'voidRecord.user', 'voidRecord.refund']),
         ]);
     }
 

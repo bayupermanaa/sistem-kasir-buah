@@ -11,17 +11,24 @@ use App\Models\User;
 use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class StockPrecisionTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_decimal_adjustment_preserves_three_decimal_places(): void
+    private function stockContext(bool $active = true): array
     {
         $outlet = Outlet::firstOrCreate(['name' => Outlet::DEFAULT_NAME]);
-        $user = User::factory()->create([
+        $owner = User::factory()->create([
             'role' => 'owner',
+            'outlet_id' => $outlet->id,
+            'is_active' => true,
+            'password' => Hash::make('password'),
+        ]);
+        $cashier = User::factory()->create([
+            'role' => 'cashier',
             'outlet_id' => $outlet->id,
             'is_active' => true,
             'password' => Hash::make('password'),
@@ -36,22 +43,105 @@ class StockPrecisionTest extends TestCase
             'name' => 'Produk Presisi '.$suffix,
             'purchase_price' => '10000.00',
             'selling_price' => '15000.00',
-            'is_active' => true,
+            'is_active' => $active,
         ]);
-        OutletProductStock::create([
+        $stock = OutletProductStock::create([
             'outlet_id' => $outlet->id,
             'product_id' => $product->id,
             'quantity' => '1.000',
             'minimum_stock' => '0.300',
         ]);
 
-        app(StockService::class)->adjustStock($user, $outlet, $product, 'adjustment_out', '0.100', 'Uji presisi');
+        return compact('outlet', 'owner', 'cashier', 'product', 'stock');
+    }
 
-        $this->assertSame('0.900', OutletProductStock::firstOrFail()->quantity);
-        $this->assertDatabaseHas('stock_histories', [
-            'quantity_before' => '1.000',
-            'quantity_change' => '-0.100',
-            'quantity_after' => '0.900',
-        ]);
+    public function test_manual_adjustment_requires_active_accounting_before_mutation(): void
+    {
+        $context = $this->stockContext();
+
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        try {
+            app(StockService::class)->adjustStock($context['owner'], $context['outlet'], $context['product'], 'adjustment_out', '0.100', 'Uji presisi', idempotencyKey: (string) Str::uuid());
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('accounting', $exception->errors());
+            throw $exception;
+        }
+
+        $this->assertSame('1.000', OutletProductStock::firstOrFail()->quantity);
+        $this->assertDatabaseCount('stock_histories', 0);
+    }
+
+    public function test_cashier_cannot_adjust_stock_manually(): void
+    {
+        $context = $this->stockContext();
+
+        $this->actingAs($context['cashier'])
+            ->post(route('stocks.adjust.store', $context['product']), [
+                'type' => 'adjustment_out',
+                'quantity' => '0.100',
+                'reason' => 'Tidak berwenang',
+                'idempotency_key' => (string) Str::uuid(),
+            ])
+            ->assertForbidden();
+
+        $this->assertSame('1.000', OutletProductStock::firstOrFail()->quantity);
+    }
+
+    public function test_inactive_product_cannot_be_adjusted(): void
+    {
+        $context = $this->stockContext(false);
+
+        $this->actingAs($context['owner'])
+            ->post(route('stocks.adjust.store', $context['product']), [
+                'type' => 'adjustment_in',
+                'quantity' => '0.100',
+                'reason' => 'Produk nonaktif',
+                'idempotency_key' => (string) Str::uuid(),
+            ])
+            ->assertSessionHasErrors('product');
+
+        $this->assertSame('1.000', OutletProductStock::firstOrFail()->quantity);
+        $this->assertDatabaseCount('stock_histories', 0);
+    }
+
+    public function test_repeated_idempotency_key_does_not_change_stock_twice(): void
+    {
+        $context = $this->stockContext();
+        $key = (string) Str::uuid();
+        $payload = [
+            'type' => 'adjustment_out',
+            'quantity' => '0.100',
+            'reason' => 'Koreksi satu kali',
+            'idempotency_key' => $key,
+        ];
+
+        $this->actingAs($context['owner'])
+            ->post(route('stocks.adjust.store', $context['product']), $payload)
+            ->assertSessionHasErrors('accounting');
+        $this->actingAs($context['owner'])
+            ->post(route('stocks.adjust.store', $context['product']), $payload)
+            ->assertSessionHasErrors('accounting');
+
+        $this->assertSame('1.000', OutletProductStock::firstOrFail()->quantity);
+        $this->assertDatabaseCount('stock_histories', 0);
+    }
+
+    public function test_manual_adjustment_rejects_unavailable_types(): void
+    {
+        $context = $this->stockContext();
+
+        foreach (['restock', 'processed', 'return_in', 'return_out'] as $type) {
+            $this->actingAs($context['owner'])
+                ->post(route('stocks.adjust.store', $context['product']), [
+                    'type' => $type,
+                    'quantity' => '0.100',
+                    'reason' => 'Jenis belum tersedia',
+                    'idempotency_key' => (string) Str::uuid(),
+                ])
+                ->assertSessionHasErrors('type');
+        }
+
+        $this->assertSame('1.000', OutletProductStock::firstOrFail()->quantity);
+        $this->assertDatabaseCount('stock_histories', 0);
     }
 }

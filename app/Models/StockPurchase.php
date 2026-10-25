@@ -11,7 +11,7 @@ class StockPurchase extends Model
     use HasFactory;
 
     protected $fillable = [
-        'outlet_id', 'product_id', 'user_id', 'supplier_id', 'invoice_number', 'quantity', 'unit_cost', 'total_cost',
+        'outlet_id', 'product_id', 'user_id', 'supplier_id', 'invoice_number', 'idempotency_key', 'quantity', 'unit_cost', 'total_cost',
         'purchase_date', 'due_date', 'payment_method', 'notes',
     ];
 

@@ -55,7 +55,7 @@ class CashFlowService
         $flow = [
             'cash_in_cash' => 0, 'cash_in_qris' => 0, 'cash_in_total' => 0,
             'cash_out_expenses' => 0, 'cash_out_stock_purchases' => 0,
-            'cash_out_payable_payments' => 0, 'cash_out_assets' => 0,
+            'cash_out_payable_payments' => 0, 'cash_out_refunds' => 0, 'cash_out_assets' => 0,
             'cash_out_total' => 0, 'operating_inflow' => 0,
             'operating_outflow' => 0, 'operating_net' => 0,
             'investing_net' => 0, 'financing_net' => 0, 'net_change' => 0,
@@ -97,10 +97,11 @@ class CashFlowService
                 $flow['cash_in_total'] += $amount;
                 $flow[$method === 'cash' ? 'cash_in_cash' : 'cash_in_qris'] += $amount;
                 $flow['operating_inflow'] += $amount;
-            } elseif (in_array($entry->journal_type, ['stock_purchase', 'payable_payment', 'operating_expense'], true) && ! $isInflow) {
+            } elseif (in_array($entry->journal_type, ['stock_purchase', 'payable_payment', 'refund_settlement', 'operating_expense'], true) && ! $isInflow) {
                 $key = match ($entry->journal_type) {
                     'stock_purchase' => 'cash_out_stock_purchases',
                     'payable_payment' => 'cash_out_payable_payments',
+                    'refund_settlement' => 'cash_out_refunds',
                     default => 'cash_out_expenses',
                 };
                 $flow[$key] += $amount;
@@ -120,7 +121,7 @@ class CashFlowService
             }
         }
 
-        $flow['cash_out_total'] = $flow['cash_out_expenses'] + $flow['cash_out_stock_purchases'] + $flow['cash_out_payable_payments'] + $flow['cash_out_assets'];
+        $flow['cash_out_total'] = $flow['cash_out_expenses'] + $flow['cash_out_stock_purchases'] + $flow['cash_out_payable_payments'] + $flow['cash_out_refunds'] + $flow['cash_out_assets'];
         $flow['operating_net'] = $flow['operating_inflow'] - $flow['operating_outflow'];
         $flow['net_change'] = $flow['operating_net'] + $flow['investing_net'] + $flow['financing_net'];
         $ending = $this->cashBalances(JournalEntry::query()->with('lines.account')->where('outlet_id', $outletId)->whereDate('journal_date', '>=', $cutover->toDateString())->whereDate('journal_date', '<=', $requestedTo)->get());
@@ -128,7 +129,7 @@ class CashFlowService
         $endingTotal = $ending['cash'] + $ending['bank'];
         $difference = $endingTotal - ($openingTotal + $flow['net_change']);
         $formattedFlow = $flow;
-        foreach (['cash_in_cash', 'cash_in_qris', 'cash_in_total', 'cash_out_expenses', 'cash_out_stock_purchases', 'cash_out_payable_payments', 'cash_out_assets', 'cash_out_total', 'operating_inflow', 'operating_outflow', 'operating_net', 'investing_net', 'financing_net', 'net_change'] as $key) {
+        foreach (['cash_in_cash', 'cash_in_qris', 'cash_in_total', 'cash_out_expenses', 'cash_out_stock_purchases', 'cash_out_payable_payments', 'cash_out_refunds', 'cash_out_assets', 'cash_out_total', 'operating_inflow', 'operating_outflow', 'operating_net', 'investing_net', 'financing_net', 'net_change'] as $key) {
             $formattedFlow[$key] = $this->money($flow[$key]);
         }
 
@@ -158,7 +159,7 @@ class CashFlowService
         return [
             'source' => 'historical_operational', 'accounting_active' => false, 'accounting_complete' => false,
             'cash_in_cash' => $this->money($cashIn), 'cash_in_qris' => $this->money($qrisIn), 'cash_in_total' => $this->money($cashIn + $qrisIn),
-            'cash_out_expenses' => $this->money($expenses), 'cash_out_stock_purchases' => $this->money($stock), 'cash_out_payable_payments' => '0.00', 'cash_out_assets' => $this->money($assets), 'cash_out_total' => $this->money($out),
+            'cash_out_expenses' => $this->money($expenses), 'cash_out_stock_purchases' => $this->money($stock), 'cash_out_payable_payments' => '0.00', 'cash_out_refunds' => '0.00', 'cash_out_assets' => $this->money($assets), 'cash_out_total' => $this->money($out),
             'operating_inflow' => $this->money($cashIn + $qrisIn), 'operating_outflow' => $this->money($expenses + $stock), 'operating_net' => $this->money($cashIn + $qrisIn - $expenses - $stock), 'investing_net' => $this->money(-$assets), 'financing_net' => '0.00', 'net_change' => $this->money($cashIn + $qrisIn - $out), 'cash_flow_net' => $this->money($cashIn + $qrisIn - $out),
             'opening_cash' => null, 'opening_bank' => null, 'opening_total' => null, 'ending_cash' => null, 'ending_bank' => null, 'ending_total' => null, 'difference' => null,
             'reconciled' => false, 'unclassified' => [], 'internal_transfers' => [], 'expense_by_category' => $fallback['expense_by_category'] ?? collect(), 'cutover_date' => $cutover?->toDateString(),

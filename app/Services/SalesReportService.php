@@ -10,6 +10,7 @@ use App\Models\Transaction;
 use App\Models\TransactionItem;
 use App\Models\StockPurchase;
 use App\Models\User;
+use App\Support\DecimalMath;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -46,11 +47,11 @@ class SalesReportService
 
         $summary = [
             'total_transactions' => (clone $transactionQuery)->count(),
-            'total_sales' => (float) (clone $transactionQuery)->sum('total'),
-            'total_discount' => (float) (clone $transactionQuery)->sum('discount'),
-            'total_weight' => (float) (clone $itemQuery)->sum('transaction_items.quantity'),
+            'total_sales' => $this->sumMoney($transactionQuery, 'total'),
+            'total_discount' => $this->sumMoney($transactionQuery, 'discount'),
+            'total_weight' => $this->sumQuantity($itemQuery, 'transaction_items.quantity'),
             'total_item_lines' => (int) (clone $itemQuery)->count(),
-            'average_transaction' => (float) ((clone $transactionQuery)->avg('total') ?? 0),
+            'average_transaction' => $this->averageMoney($transactionQuery, 'total'),
         ];
 
         $financialReports = $financialAccessible
@@ -276,34 +277,41 @@ class SalesReportService
 
     private function buildFinancialReports(int $outletId, array $filters, Builder $transactionQuery, Builder $expenseQuery, Builder $itemQuery, Builder $stockPurchaseQuery): array
     {
-        $revenueBeforeDiscount = (float) (clone $transactionQuery)->sum('subtotal');
-        $discountTotal = (float) (clone $transactionQuery)->sum('discount');
-        $netSales = (float) (clone $transactionQuery)->sum('total');
+        $revenueBeforeDiscount = $this->sumMoney($transactionQuery, 'subtotal');
+        $discountTotal = $this->sumMoney($transactionQuery, 'discount');
+        $netSales = $this->sumMoney($transactionQuery, 'total');
         $hppQuery = (clone $itemQuery)->leftJoin('products', 'transaction_items.product_id', '=', 'products.id');
-        $hpp = (float) (clone $hppQuery)
-            ->whereNotNull('products.purchase_price')
-            ->selectRaw('SUM(transaction_items.quantity * products.purchase_price) as hpp')
-            ->value('hpp') ?? 0;
+        $hpp = $this->sumMoney(
+            (clone $hppQuery)
+                ->whereNotNull('transaction_items.cost_per_unit')
+                ->whereNotNull('transaction_items.hpp_amount'),
+            'transaction_items.hpp_amount'
+        );
         $missingHppProducts = (clone $hppQuery)
-            ->whereNull('products.purchase_price')
+            ->where(function ($query): void {
+                $query->whereNull('transaction_items.cost_per_unit')
+                    ->orWhereNull('transaction_items.hpp_amount');
+            })
             ->distinct()
             ->pluck('products.name')
             ->filter()
             ->values();
         $hppComplete = $missingHppProducts->isEmpty();
-        $grossProfit = $hppComplete ? $netSales - $hpp : null;
-        $operatingExpenses = (float) (clone $expenseQuery)->sum('amount');
-        $netProfit = $grossProfit === null ? null : $grossProfit - $operatingExpenses;
+        $grossProfit = $hppComplete ? $this->subtractMoney($netSales, $hpp) : null;
+        $operatingExpenses = $this->sumMoney($expenseQuery, 'amount');
+        $netProfit = $grossProfit === null ? null : $this->subtractMoney($grossProfit, $operatingExpenses);
 
-        $cashInCash = (float) (clone $transactionQuery)->where('payment_method', 'cash')->sum('total');
-        $cashInQris = (float) (clone $transactionQuery)->where('payment_method', 'qris')->sum('total');
-        $cashInTotal = $cashInCash + $cashInQris;
-        $assetCashOut = (float) (clone $this->assetPurchaseQuery($outletId, $filters))
-            ->whereIn('payment_method', ['cash', 'qris'])
-            ->sum('total_cost');
+        $cashInCash = $this->sumMoney((clone $transactionQuery)->where('payment_method', 'cash'), 'total');
+        $cashInQris = $this->sumMoney((clone $transactionQuery)->where('payment_method', 'qris'), 'total');
+        $assetCashOut = $this->sumMoney(
+            (clone $this->assetPurchaseQuery($outletId, $filters))->whereIn('payment_method', ['cash', 'qris']),
+            'total_cost'
+        );
         $cashOutExpenses = $operatingExpenses;
-        $stockPurchaseCashOut = (float) (clone $stockPurchaseQuery)->whereIn('payment_method', ['cash', 'qris', 'transfer', 'other'])->sum('total_cost');
-        $cashOutTotal = $cashOutExpenses + $stockPurchaseCashOut + $assetCashOut;
+        $stockPurchaseCashOut = $this->sumMoney(
+            (clone $stockPurchaseQuery)->whereIn('payment_method', ['cash', 'qris', 'transfer', 'other']),
+            'total_cost'
+        );
 
         $balanceSheet = $this->balanceSheetService->build($outletId, $filters['date_to']);
 
@@ -373,29 +381,6 @@ class SalesReportService
             ->when($filters['date_to'], fn (Builder $query) => $query->whereDate('purchase_date', '<=', Carbon::parse($filters['date_to'])));
     }
 
-    private function inventoryValue(int $outletId): float
-    {
-        return (float) OutletProductStock::query()
-            ->join('products', 'outlet_product_stocks.product_id', '=', 'products.id')
-            ->where('outlet_product_stocks.outlet_id', $outletId)
-            ->where('outlet_product_stocks.quantity', '>', 0)
-            ->selectRaw('SUM(outlet_product_stocks.quantity * products.purchase_price) as inventory_value')
-            ->value('inventory_value') ?? 0;
-    }
-
-    private function inventoryMissingProducts(int $outletId): \Illuminate\Support\Collection
-    {
-        return OutletProductStock::query()
-            ->join('products', 'outlet_product_stocks.product_id', '=', 'products.id')
-            ->where('outlet_product_stocks.outlet_id', $outletId)
-            ->where('outlet_product_stocks.quantity', '>', 0)
-            ->whereNull('products.purchase_price')
-            ->distinct()
-            ->pluck('products.name')
-            ->filter()
-            ->values();
-    }
-
     private function topProductsQuery(int $outletId, array $filters): Builder
     {
         return Product::query()
@@ -418,6 +403,48 @@ class SalesReportService
             ->groupBy('products.id', 'products.name', 'categories.name')
             ->orderByDesc('total_sales')
             ->orderByDesc('total_weight');
+    }
+
+    private function sumMoney(Builder $query, string $column): string
+    {
+        return $this->formatMoney($this->parseMoney((clone $query)->sum($column)));
+    }
+
+    private function sumQuantity(Builder $query, string $column): string
+    {
+        return DecimalMath::format($this->parseQuantity((clone $query)->sum($column)), 3);
+    }
+
+    private function averageMoney(Builder $query, string $column): string
+    {
+        $count = (int) (clone $query)->count();
+        if ($count === 0) {
+            return '0.00';
+        }
+
+        $total = $this->parseMoney((clone $query)->sum($column));
+
+        return $this->formatMoney(intdiv($total + intdiv($count, 2), $count));
+    }
+
+    private function subtractMoney(string $left, string $right): string
+    {
+        return $this->formatMoney($this->parseMoney($left) - $this->parseMoney($right));
+    }
+
+    private function parseMoney(mixed $value): int
+    {
+        return DecimalMath::parse($value === null || $value === '' ? '0.00' : (string) $value, 2);
+    }
+
+    private function parseQuantity(mixed $value): int
+    {
+        return DecimalMath::parse($value === null || $value === '' ? '0.000' : (string) $value, 3);
+    }
+
+    private function formatMoney(int $value): string
+    {
+        return DecimalMath::format($value, 2);
     }
 
     private function cashierPerformanceQuery(int $outletId, array $filters): Builder

@@ -18,6 +18,7 @@ class StockOpname extends Model
         'created_by',
         'notes',
         'status',
+        'idempotency_key',
     ];
 
     protected $casts = [
@@ -42,6 +43,11 @@ class StockOpname extends Model
     public function stockHistories(): MorphMany
     {
         return $this->morphMany(StockHistory::class, 'reference');
+    }
+
+    public function corrections(): HasMany
+    {
+        return $this->hasMany(StockOpnameCorrection::class);
     }
 
     public function getStatusLabelAttribute(): string
