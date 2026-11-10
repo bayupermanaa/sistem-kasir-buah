@@ -10,6 +10,7 @@ use App\Models\Transaction;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\InventoryValuationService;
+use App\Services\TransactionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -216,6 +217,25 @@ class CashierTransactionTest extends TestCase
         $this->assertNull($transaction->cash_received);
         $this->assertNull($transaction->change_amount);
         $this->assertSame('4.500', OutletProductStock::where('outlet_id', $cashierOutlet->id)->where('product_id', $product->id)->firstOrFail()->quantity);
+    }
+
+    public function test_qris_detail_shows_paid_amount_instead_of_cash_received_zero(): void
+    {
+        $outlet = $this->defaultOutlet();
+        $cashier = $this->cashierUser($outlet);
+        $product = $this->createProduct('BRG-CASH-QRIS', 'Mangga QRIS', 20000);
+        $this->createStock($outlet, $product, 5);
+
+        $transaction = app(TransactionService::class)->store($cashier, [
+            'payment_method' => 'qris',
+            'items' => [['product_id' => $product->id, 'quantity' => 0.5, 'weight_grams' => 500]],
+        ]);
+
+        $this->actingAs($cashier)->get(route('kasir.show', $transaction))
+            ->assertOk()
+            ->assertSee('Dibayar QRIS')
+            ->assertSee('Rp 10.000')
+            ->assertDontSee('Uang diterima');
     }
 
     public function test_cash_checkout_allows_exact_payment_with_uang_pas_amount(): void

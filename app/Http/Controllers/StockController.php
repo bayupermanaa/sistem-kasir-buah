@@ -130,6 +130,44 @@ class StockController extends Controller
         ]);
     }
 
+    public function purchases(Request $request): View
+    {
+        $outlet = $this->singleOutletService->getDefaultOutlet();
+        $purchases = \App\Models\StockPurchase::query()
+            ->with(['product.unit', 'user'])
+            ->where('outlet_id', $outlet->id)
+            ->latest('purchase_date')->latest('id')
+            ->paginate(15)->withQueryString();
+
+        return view('stocks.purchases', compact('outlet', 'purchases'));
+    }
+
+    public function editPurchase(\App\Models\StockPurchase $purchase): View
+    {
+        abort_unless((int) $purchase->outlet_id === $this->singleOutletService->getDefaultOutletId(), 404);
+
+        return view('stocks.purchase-edit', [
+            'purchase' => $purchase->load(['product.unit']),
+            'outlet' => $this->singleOutletService->getDefaultOutlet(),
+        ]);
+    }
+
+    public function updatePurchase(StoreStockPurchaseRequest $request, \App\Models\StockPurchase $purchase): RedirectResponse
+    {
+        abort_unless((int) $purchase->outlet_id === $this->singleOutletService->getDefaultOutletId(), 404);
+        $this->stockService->updatePurchase($request->user(), $purchase, $request->validated());
+
+        return redirect()->route('stocks.purchases.index')->with('success', 'Pembelian stok berhasil diperbarui.');
+    }
+
+    public function destroyPurchase(Request $request, \App\Models\StockPurchase $purchase): RedirectResponse
+    {
+        abort_unless((int) $purchase->outlet_id === $this->singleOutletService->getDefaultOutletId(), 404);
+        $this->stockService->deletePurchase($request->user(), $purchase);
+
+        return redirect()->route('stocks.purchases.index')->with('success', 'Pembelian stok berhasil dihapus.');
+    }
+
     public function storePurchase(StoreStockPurchaseRequest $request, Product $product): RedirectResponse
     {
         $outlet = $this->singleOutletService->getDefaultOutlet();
@@ -144,6 +182,7 @@ class StockController extends Controller
             $request->filled('invoice_number') ? $request->string('invoice_number')->toString() : null,
             $request->filled('due_date') ? $request->date('due_date')->toDateString() : null,
             $request->string('idempotency_key')->toString(),
+            $request->filled('selling_price') ? $request->input('selling_price') : null,
         );
 
         return redirect()->route('products.index')->with('success', 'Pembelian stok berhasil dicatat.');

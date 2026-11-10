@@ -107,8 +107,8 @@
                     </div>
                     <hr class="ui-soft-divider">
                     <div class="d-flex justify-content-between mb-2">
-                        <span class="text-muted">Uang diterima</span>
-                        <span class="fw-semibold">{{ $formatRupiah($transaction->cash_received ?? 0) }}</span>
+                        <span class="text-muted">{{ $transaction->payment_method === 'qris' ? 'Dibayar QRIS' : 'Uang diterima' }}</span>
+                        <span class="fw-semibold">{{ $formatRupiah($transaction->payment_method === 'qris' ? $transaction->total : ($transaction->cash_received ?? 0)) }}</span>
                     </div>
                     <div class="d-flex justify-content-between">
                         <span class="text-muted">Kembalian</span>

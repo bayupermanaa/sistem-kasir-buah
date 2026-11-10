@@ -262,6 +262,7 @@ class StockService
         ?string $invoiceNumber = null,
         ?string $dueDate = null,
         ?string $idempotencyKey = null,
+        mixed $sellingPrice = null,
     ): StockPurchase
     {
         $this->assertUserCanAccessOutlet($user, $outlet);
@@ -276,7 +277,7 @@ class StockService
             ]);
         }
 
-        return DB::transaction(function () use ($user, $outlet, $product, $quantity, $unitCost, $purchaseDate, $paymentMethod, $notes, $supplierId, $invoiceNumber, $dueDate, $idempotencyKey): StockPurchase {
+        return DB::transaction(function () use ($user, $outlet, $product, $quantity, $unitCost, $purchaseDate, $paymentMethod, $notes, $supplierId, $invoiceNumber, $dueDate, $idempotencyKey, $sellingPrice): StockPurchase {
             $this->accountingPeriodService->assertPostingAllowed($outlet, $purchaseDate, 'purchase_date');
             $accountingActive = $this->supplierPayableService->hasActiveAccounting($outlet->id);
             if ($accountingActive && ! in_array($paymentMethod, ['cash', 'qris', 'transfer', 'credit'], true)) {
@@ -367,8 +368,128 @@ class StockService
                 'notes' => $notes,
             ]);
 
+            $this->refreshProductMasterPrices($product, $sellingPrice);
+
             return $purchase->load(['outlet', 'product', 'user']);
         });
+    }
+
+    public function updatePurchase(User $user, StockPurchase $purchase, array $data): StockPurchase
+    {
+        $this->assertOwner($user);
+        $this->assertUserCanAccessOutlet($user, $purchase->outlet);
+
+        return DB::transaction(function () use ($purchase, $data, $user): StockPurchase {
+            $purchase = StockPurchase::query()->whereKey($purchase->id)->lockForUpdate()->firstOrFail();
+            $this->assertPurchaseMutable($purchase);
+            $oldQuantity = $this->positiveQuantity($purchase->quantity);
+            $newQuantity = $this->positiveQuantity($data['quantity']);
+            $stock = $this->lockStock($purchase->outlet_id, $purchase->product_id);
+            $quantityBefore = DecimalMath::parse($stock->quantity, 3);
+            $quantityChange = $newQuantity - $oldQuantity;
+            $quantityAfter = $quantityBefore + $quantityChange;
+
+            if ($quantityAfter < 0) {
+                throw ValidationException::withMessages(['quantity' => 'Perubahan pembelian membuat stok menjadi negatif.']);
+            }
+
+            $stock->quantity = DecimalMath::format($quantityAfter, 3);
+            $stock->save();
+            $unitCost = $this->positiveMoney($data['unit_cost']);
+            $purchase->update([
+                'quantity' => DecimalMath::format($newQuantity, 3),
+                'unit_cost' => DecimalMath::format($unitCost, 2),
+                'total_cost' => DecimalMath::format(DecimalMath::multiply($newQuantity, $unitCost, 1000), 2),
+                'purchase_date' => $data['purchase_date'],
+                'payment_method' => $data['payment_method'] ?? null,
+                'notes' => $data['notes'] ?? null,
+            ]);
+            StockHistory::create([
+                'outlet_id' => $purchase->outlet_id,
+                'product_id' => $purchase->product_id,
+                'user_id' => $user->id,
+                'reference_type' => StockPurchase::class,
+                'reference_id' => $purchase->id,
+                'type' => 'restock',
+                'quantity_before' => DecimalMath::format($quantityBefore, 3),
+                'quantity_change' => DecimalMath::format($quantityChange, 3),
+                'quantity_after' => DecimalMath::format($quantityAfter, 3),
+                'reason' => 'Koreksi pembelian stok',
+                'notes' => 'Perubahan pembelian legacy yang belum terhubung ke pembukuan.',
+            ]);
+            $this->refreshProductMasterPrices($purchase->product, $data['selling_price'] ?? null);
+
+            return $purchase->fresh(['outlet', 'product', 'user']);
+        });
+    }
+
+    public function deletePurchase(User $user, StockPurchase $purchase): void
+    {
+        $this->assertOwner($user);
+        $this->assertUserCanAccessOutlet($user, $purchase->outlet);
+
+        DB::transaction(function () use ($purchase, $user): void {
+            $purchase = StockPurchase::query()->whereKey($purchase->id)->lockForUpdate()->firstOrFail();
+            $this->assertPurchaseMutable($purchase);
+            $stock = $this->lockStock($purchase->outlet_id, $purchase->product_id);
+            $quantityBefore = DecimalMath::parse($stock->quantity, 3);
+            $quantityAfter = $quantityBefore - $this->positiveQuantity($purchase->quantity);
+            if ($quantityAfter < 0) {
+                throw ValidationException::withMessages(['purchase' => 'Pembelian tidak dapat dihapus karena stok saat ini tidak mencukupi untuk koreksi.']);
+            }
+            $stock->quantity = DecimalMath::format($quantityAfter, 3);
+            $stock->save();
+            $product = $purchase->product;
+            $purchase->delete();
+            StockHistory::create([
+                'outlet_id' => $purchase->outlet_id,
+                'product_id' => $purchase->product_id,
+                'user_id' => $user->id,
+                'reference_type' => StockPurchase::class,
+                'reference_id' => $purchase->id,
+                'type' => 'restock',
+                'quantity_before' => DecimalMath::format($quantityBefore, 3),
+                'quantity_change' => DecimalMath::format(-$this->positiveQuantity($purchase->quantity), 3),
+                'quantity_after' => DecimalMath::format($quantityAfter, 3),
+                'reason' => 'Penghapusan pembelian stok legacy',
+                'notes' => 'Pembelian belum terhubung ke pembukuan dan dihapus dengan koreksi stok.',
+            ]);
+            $this->refreshProductMasterPrices($product);
+        });
+    }
+
+    private function assertPurchaseMutable(StockPurchase $purchase): void
+    {
+        $hasMovement = \App\Models\InventoryValuationMovement::query()->where('source_type', StockPurchase::class)->where('source_id', $purchase->id)->exists();
+        $hasJournal = \App\Models\JournalEntry::query()->where('reference_type', StockPurchase::class)->where('reference_id', $purchase->id)->exists();
+        $hasPayable = DB::table('supplier_payables')->where('source_type', StockPurchase::class)->where('source_id', $purchase->id)->exists();
+        $hasPayment = DB::table('payable_payments')->whereIn('supplier_payable_id', function ($query) use ($purchase): void {
+            $query->select('id')->from('supplier_payables')->where('source_type', StockPurchase::class)->where('source_id', $purchase->id);
+        })->exists();
+
+        if ($hasMovement || $hasJournal || $hasPayable || $hasPayment) {
+            throw ValidationException::withMessages([
+                'purchase' => 'Pembelian ini sudah terhubung dengan stok atau pembukuan sehingga tidak aman diedit/dihapus. Gunakan koreksi akuntansi yang sesuai.',
+            ]);
+        }
+    }
+
+    private function refreshProductMasterPrices(Product $product, mixed $sellingPrice = null): void
+    {
+        $latest = StockPurchase::query()->where('product_id', $product->id)->orderByDesc('purchase_date')->orderByDesc('id')->first();
+        $attributes = ['purchase_price' => $latest ? DecimalMath::format($this->positiveMoney($latest->unit_cost), 2) : null];
+        if ($sellingPrice !== null && $sellingPrice !== '') {
+            $parsed = $this->nonNegativeMoney($sellingPrice);
+            $attributes['selling_price'] = DecimalMath::format($parsed, 2);
+        }
+        $product->update($attributes);
+    }
+
+    private function nonNegativeMoney(mixed $value): int
+    {
+        try { $parsed = DecimalMath::parse($value, 2); } catch (\InvalidArgumentException) { throw ValidationException::withMessages(['selling_price' => 'Harga jual harus berupa nominal yang valid.']); }
+        if ($parsed < 0) throw ValidationException::withMessages(['selling_price' => 'Harga jual tidak boleh negatif.']);
+        return $parsed;
     }
     public function updateMinimumStock(User $user, OutletProductStock $stock, mixed $minimumStock): OutletProductStock
     {
