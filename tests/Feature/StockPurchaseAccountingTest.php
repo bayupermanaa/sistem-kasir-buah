@@ -9,6 +9,7 @@ use App\Models\OutletProductStock;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierPayable;
+use App\Models\StockPurchase;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\OpeningBalanceService;
@@ -108,6 +109,72 @@ class StockPurchaseAccountingTest extends TestCase
         $this->assertSame('25000.00', (string) $purchase->total_cost);
         $this->assertDatabaseCount('journal_entries', 2);
         $this->assertNull($purchase->payable);
+    }
+
+    public function test_purchase_updates_master_cost_and_optional_selling_price(): void
+    {
+        $owner = $this->owner();
+        $product = $this->product();
+        OutletProductStock::create(['outlet_id' => $owner->outlet_id, 'product_id' => $product->id, 'quantity' => 0, 'minimum_stock' => 0]);
+        $this->activateAccounting($owner);
+
+        $this->actingAs($owner)->post(route('stocks.purchase.store', $product), [
+            'quantity' => '0.125', 'unit_cost' => '7000', 'selling_price' => '15000',
+            'purchase_date' => '2026-12-02', 'payment_method' => 'cash',
+        ])->assertRedirect(route('products.index'));
+
+        $this->assertSame('7000.00', $product->refresh()->purchase_price);
+        $this->assertSame('15000.00', $product->selling_price);
+    }
+
+    public function test_purchase_with_accounting_cannot_be_edited_or_deleted_directly(): void
+    {
+        $owner = $this->owner();
+        $product = $this->product();
+        OutletProductStock::create(['outlet_id' => $owner->outlet_id, 'product_id' => $product->id, 'quantity' => 0, 'minimum_stock' => 0]);
+        $this->activateAccounting($owner);
+
+        $this->actingAs($owner)->post(route('stocks.purchase.store', $product), [
+            'quantity' => '1.000', 'unit_cost' => '10000', 'purchase_date' => '2026-12-02', 'payment_method' => 'cash',
+        ]);
+        $purchase = \App\Models\StockPurchase::firstOrFail();
+
+        $this->actingAs($owner)->put(route('stocks.purchases.update', $purchase), [
+            'quantity' => '2.000', 'unit_cost' => '11000', 'purchase_date' => '2026-12-02', 'payment_method' => 'cash',
+        ])->assertSessionHasErrors('purchase');
+        $this->actingAs($owner)->delete(route('stocks.purchases.destroy', $purchase))->assertSessionHasErrors('purchase');
+        $this->assertDatabaseHas('stock_purchases', ['id' => $purchase->id]);
+    }
+
+    public function test_legacy_purchase_can_be_edited_by_stock_delta_and_deleted_with_audit_history(): void
+    {
+        $owner = $this->owner();
+        $product = $this->product();
+        $stock = OutletProductStock::create(['outlet_id' => $owner->outlet_id, 'product_id' => $product->id, 'quantity' => '1.000', 'minimum_stock' => 0]);
+        $purchase = StockPurchase::create([
+            'outlet_id' => $owner->outlet_id,
+            'product_id' => $product->id,
+            'user_id' => $owner->id,
+            'quantity' => '1.000',
+            'unit_cost' => '9000.00',
+            'total_cost' => '9000.00',
+            'purchase_date' => '2026-12-01',
+            'payment_method' => 'cash',
+        ]);
+
+        $this->actingAs($owner)->put(route('stocks.purchases.update', $purchase), [
+            'quantity' => '2.000', 'unit_cost' => '10000', 'purchase_date' => '2026-12-02', 'payment_method' => 'cash',
+        ])->assertRedirect(route('stocks.purchases.index'));
+
+        $this->assertSame('2.000', $stock->refresh()->quantity);
+        $this->assertSame('10000.00', $product->refresh()->purchase_price);
+
+        $this->actingAs($owner)->delete(route('stocks.purchases.destroy', $purchase->refresh()))
+            ->assertRedirect(route('stocks.purchases.index'));
+
+        $this->assertSame('0.000', $stock->refresh()->quantity);
+        $this->assertDatabaseMissing('stock_purchases', ['id' => $purchase->id]);
+        $this->assertDatabaseHas('stock_histories', ['reference_id' => $purchase->id, 'reason' => 'Penghapusan pembelian stok legacy']);
     }
 
     public function test_purchase_form_hides_supplier_and_credit_options(): void

@@ -30,6 +30,11 @@
                             @error('unit_cost')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
                         <div class="col-md-6">
+                            <label class="form-label" for="selling_price">Harga jual baru <span class="text-muted fw-normal">(opsional)</span></label>
+                            <input type="text" inputmode="numeric" name="selling_price" id="selling_price" class="form-control rupiah-input @error('selling_price') is-invalid @enderror" value="{{ old('selling_price') }}" placeholder="Saat ini: {{ number_format((float) $product->selling_price, 0, ',', '.') }}">
+                            @error('selling_price')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                        </div>
+                        <div class="col-md-6">
                             <label class="form-label" for="purchase_date">Tanggal pembelian</label>
                             <input type="date" name="purchase_date" id="purchase_date" class="form-control @error('purchase_date') is-invalid @enderror" value="{{ old('purchase_date', now()->format('Y-m-d')) }}" required>
                             @error('purchase_date')<div class="invalid-feedback">{{ $message }}</div>@enderror
@@ -64,7 +69,6 @@
         document.addEventListener('DOMContentLoaded', function () {
             const currentStock = document.querySelector('.ui-banner .text-muted');
             const unitSymbol = @json($unitSymbol);
-
             if (currentStock) {
                 currentStock.textContent = currentStock.textContent.replace(/\s+kg$/, ` ${unitSymbol}`);
             }

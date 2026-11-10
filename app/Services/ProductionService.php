@@ -38,29 +38,79 @@ class ProductionService
         $items = $this->normalizeRecipeItems($data['items'] ?? [], $finished);
         $output = $this->positiveQuantity($data['standard_output_quantity'] ?? null, 'standard_output_quantity');
 
-        return DB::transaction(function () use ($outlet, $finished, $items, $output, $data, $recipe): Recipe {
-            $model = $recipe?->exists ? Recipe::query()->whereKey($recipe->id)->lockForUpdate()->firstOrFail() : new Recipe();
-            if ($model->exists && (int) $model->outlet_id !== (int) $outlet->id) {
+        try {
+            return DB::transaction(function () use ($outlet, $finished, $items, $output, $data, $recipe): Recipe {
+                $model = $recipe?->exists ? Recipe::query()->whereKey($recipe->id)->lockForUpdate()->firstOrFail() : null;
+                if ($model?->exists && (int) $model->outlet_id !== (int) $outlet->id) {
+                    throw ValidationException::withMessages(['recipe' => 'Resep bukan milik outlet aktif.']);
+                }
+
+                // The database rule is intentionally retained: one recipe per finished product/outlet.
+                // Reuse an unused soft-deleted recipe instead of inserting a duplicate key.
+                $conflict = Recipe::withTrashed()
+                    ->where('outlet_id', $outlet->id)
+                    ->where('finished_product_id', $finished->id)
+                    ->when($model?->exists, fn ($query) => $query->where('id', '<>', $model->id))
+                    ->lockForUpdate()
+                    ->first();
+                if ($conflict) {
+                    if ($conflict->trashed() && ! $conflict->productionBatches()->exists() && ! $model?->exists) {
+                        $conflict->restore();
+                        $model = $conflict;
+                    } else {
+                        throw ValidationException::withMessages([
+                            'finished_product_id' => 'Produk jadi ini sudah memiliki resep. Silakan edit resep yang tersedia atau pilih produk jadi lainnya.',
+                        ]);
+                    }
+                }
+                $model ??= new Recipe();
+
+                $model->fill([
+                    'outlet_id' => $outlet->id,
+                    'finished_product_id' => $finished->id,
+                    'name' => trim((string) $data['name']),
+                    'standard_output_quantity' => DecimalMath::format($output, 3),
+                    'is_active' => (bool) ($data['is_active'] ?? true),
+                ]);
+                $model->save();
+                $model->items()->delete();
+                foreach ($items as $item) {
+                    $model->items()->create([
+                        'ingredient_product_id' => $item['product']->id,
+                        'quantity_per_batch' => DecimalMath::format($item['quantity'], 3),
+                    ]);
+                }
+
+                return $model->load(['finishedProduct.unit', 'items.ingredientProduct.unit']);
+            });
+        } catch (QueryException $exception) {
+            if ($exception->getCode() === '23000') {
+                throw ValidationException::withMessages([
+                    'finished_product_id' => 'Produk jadi ini sudah memiliki resep. Silakan edit resep yang tersedia atau pilih produk jadi lainnya.',
+                ]);
+            }
+            throw $exception;
+        }
+    }
+
+    public function deleteRecipe(User $user, Recipe $recipe): void
+    {
+        $this->assertOwner($user);
+        $outlet = $this->singleOutletService->getDefaultOutlet();
+
+        DB::transaction(function () use ($outlet, $recipe): void {
+            $lockedRecipe = Recipe::query()->whereKey($recipe->id)->lockForUpdate()->firstOrFail();
+            if ((int) $lockedRecipe->outlet_id !== (int) $outlet->id) {
                 throw ValidationException::withMessages(['recipe' => 'Resep bukan milik outlet aktif.']);
             }
-
-            $model->fill([
-                'outlet_id' => $outlet->id,
-                'finished_product_id' => $finished->id,
-                'name' => trim((string) $data['name']),
-                'standard_output_quantity' => DecimalMath::format($output, 3),
-                'is_active' => (bool) ($data['is_active'] ?? true),
-            ]);
-            $model->save();
-            $model->items()->delete();
-            foreach ($items as $item) {
-                $model->items()->create([
-                    'ingredient_product_id' => $item['product']->id,
-                    'quantity_per_batch' => DecimalMath::format($item['quantity'], 3),
+            if ($lockedRecipe->productionBatches()->exists()) {
+                throw ValidationException::withMessages([
+                    'recipe' => 'Resep sudah digunakan dalam produksi dan tidak dapat dihapus. Nonaktifkan atau buat resep pengganti agar histori produksi tetap utuh.',
                 ]);
             }
 
-            return $model->load(['finishedProduct.unit', 'items.ingredientProduct.unit']);
+            // Soft delete keeps the recipe record and its item relations available for audit.
+            $lockedRecipe->delete();
         });
     }
 
@@ -205,7 +255,18 @@ class ProductionService
             $finishedId = $lockedRecipe->finished_product_id;
             $finishedBefore = $this->parseQuantity($stocks[$finishedId]->quantity);
             $finishedAfter = $finishedBefore + $output;
-            $this->inventoryValuationService->receive($outlet, $finishedId, DecimalMath::format($output, 3), DecimalMath::format($outputUnitCost, 2), 'production_output', ProductionBatch::class, $batch->id, $idempotencyKey.':output', 'Produk jadi hasil produksi');
+            $this->inventoryValuationService->receiveAtTotalValue(
+                $outlet,
+                $finishedId,
+                DecimalMath::format($output, 3),
+                DecimalMath::format($totalCost, 2),
+                DecimalMath::format($outputUnitCost, 2),
+                'production_output',
+                ProductionBatch::class,
+                $batch->id,
+                $idempotencyKey.':output',
+                'Produk jadi hasil produksi',
+            );
             $stocks[$finishedId]->quantity = DecimalMath::format($finishedAfter, 3);
             $stocks[$finishedId]->save();
             StockHistory::create([

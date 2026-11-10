@@ -164,6 +164,7 @@
                     ['route' => 'kasir', 'label' => 'Kasir', 'icon' => 'bi-cash-coin'],
                     ['route' => 'products.index', 'label' => 'Barang & Stok', 'icon' => 'bi-box-seam'],
                     ['route' => 'stocks.purchase.create', 'label' => 'Pembelian Stok', 'icon' => 'bi-cart-plus'],
+                    ['route' => 'stocks.purchases.index', 'label' => 'Riwayat Pembelian', 'icon' => 'bi-clock-history'],
                     ['route' => 'stock.opnames.index', 'label' => 'Stock Opname', 'icon' => 'bi-clipboard-check'],
                     ['route' => 'transactions.index', 'label' => 'Riwayat Transaksi', 'icon' => 'bi-receipt-cutoff'],
                     ['route' => 'reports.index', 'label' => 'Laporan', 'icon' => 'bi-bar-chart-line'],

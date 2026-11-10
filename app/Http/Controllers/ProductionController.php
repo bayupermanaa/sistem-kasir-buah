@@ -47,6 +47,14 @@ class ProductionController extends Controller
         return redirect()->route('production.recipes.index')->with('success', 'Resep berhasil diperbarui.');
     }
 
+    public function destroyRecipe(Recipe $recipe, \Illuminate\Http\Request $request): RedirectResponse
+    {
+        $this->ensureRecipe($recipe);
+        $this->productionService->deleteRecipe($request->user(), $recipe);
+
+        return redirect()->route('production.recipes.index')->with('success', 'Resep berhasil dihapus.');
+    }
+
     public function batches(): View
     {
         $outlet = $this->singleOutletService->getDefaultOutlet();

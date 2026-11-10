@@ -33,22 +33,22 @@ class TransactionHistoryController extends Controller
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where('invoice_number', 'like', '%'.$search.'%');
             })
-            ->when($dateFrom, fn ($query) => $query->whereDate('created_at', '>=', Carbon::parse($dateFrom)))
-            ->when($dateTo, fn ($query) => $query->whereDate('created_at', '<=', Carbon::parse($dateTo)))
+            ->when($dateFrom, fn ($query) => $query->whereDate('transactions.created_at', '>=', Carbon::parse($dateFrom)))
+            ->when($dateTo, fn ($query) => $query->whereDate('transactions.created_at', '<=', Carbon::parse($dateTo)))
             ->when($cashierId, fn ($query) => $query->where('user_id', $cashierId))
-            ->when($paymentMethod !== '', fn ($query) => $query->where('payment_method', $paymentMethod))
-            ->when($status !== '', fn ($query) => $query->where('status', $status))
+            ->when($paymentMethod !== '', fn ($query) => $query->where('transactions.payment_method', $paymentMethod))
+            ->when($status !== '', fn ($query) => $query->where('transactions.status', $status))
             ->latest('created_at');
 
         $filteredTransactions = $this->baseQuery($outletId)
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where('invoice_number', 'like', '%'.$search.'%');
             })
-            ->when($dateFrom, fn ($query) => $query->whereDate('created_at', '>=', Carbon::parse($dateFrom)))
-            ->when($dateTo, fn ($query) => $query->whereDate('created_at', '<=', Carbon::parse($dateTo)))
+            ->when($dateFrom, fn ($query) => $query->whereDate('transactions.created_at', '>=', Carbon::parse($dateFrom)))
+            ->when($dateTo, fn ($query) => $query->whereDate('transactions.created_at', '<=', Carbon::parse($dateTo)))
             ->when($cashierId, fn ($query) => $query->where('user_id', $cashierId))
-            ->when($paymentMethod !== '', fn ($query) => $query->where('payment_method', $paymentMethod))
-            ->when($status !== '', fn ($query) => $query->where('status', $status));
+            ->when($paymentMethod !== '', fn ($query) => $query->where('transactions.payment_method', $paymentMethod))
+            ->when($status !== '', fn ($query) => $query->where('transactions.status', $status));
 
         $transactions = $transactionsQuery
             ->paginate(10)

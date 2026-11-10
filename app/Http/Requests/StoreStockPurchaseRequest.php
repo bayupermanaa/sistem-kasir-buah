@@ -21,6 +21,7 @@ class StoreStockPurchaseRequest extends FormRequest
         return [
             'quantity' => ['required', 'numeric', 'gt:0'],
             'unit_cost' => ['required', 'numeric', 'gt:0'],
+            'selling_price' => ['nullable', 'numeric', 'min:0'],
             'purchase_date' => ['required', 'date'],
             'payment_method' => ['nullable', 'string', Rule::in(['cash', 'qris', 'transfer', 'credit'])],
             'supplier_id' => ['nullable', 'integer', Rule::exists('suppliers', 'id')->where(fn ($query) => $query->where('is_active', true))],

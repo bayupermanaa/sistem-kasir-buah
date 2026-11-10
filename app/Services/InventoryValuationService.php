@@ -42,6 +42,40 @@ class InventoryValuationService
         );
     }
 
+    /**
+     * Receive inventory when the caller already has the authoritative total value.
+     * The unit cost remains a snapshot, but is never used to recompute value.
+     */
+    public function receiveAtTotalValue(
+        Outlet|int $outlet,
+        Product|int $product,
+        mixed $quantity,
+        mixed $totalValue,
+        mixed $unitCost,
+        string $movementType,
+        ?string $sourceType = null,
+        ?int $sourceId = null,
+        ?string $idempotencyKey = null,
+        ?string $notes = null,
+    ): InventoryValuationMovement {
+        $quantityScaled = $this->positiveQuantity($quantity);
+        $valueCents = $this->positiveMoney($totalValue);
+        $unitCostCents = $this->positiveMoney($unitCost);
+
+        return $this->applyMovement(
+            $outlet,
+            $product,
+            $movementType,
+            $quantityScaled,
+            $valueCents,
+            $unitCostCents,
+            $sourceType,
+            $sourceId,
+            $idempotencyKey,
+            $notes,
+        );
+    }
+
     public function issue(
         Outlet|int $outlet,
         Product|int $product,

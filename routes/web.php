@@ -51,6 +51,7 @@ Route::middleware(['auth', 'role:owner'])->group(function () {
     Route::post('/produksi/resep', [ProductionController::class, 'storeRecipe'])->name('production.recipes.store');
     Route::get('/produksi/resep/{recipe}/edit', [ProductionController::class, 'editRecipe'])->name('production.recipes.edit');
     Route::put('/produksi/resep/{recipe}', [ProductionController::class, 'updateRecipe'])->name('production.recipes.update');
+    Route::delete('/produksi/resep/{recipe}', [ProductionController::class, 'destroyRecipe'])->name('production.recipes.destroy');
     Route::get('/produksi', [ProductionController::class, 'batches'])->name('production.batches.index');
     Route::get('/produksi/create/{recipe}', [ProductionController::class, 'createBatch'])->name('production.batches.create');
     Route::post('/produksi/{recipe}', [ProductionController::class, 'storeBatch'])->name('production.batches.store');
@@ -93,6 +94,10 @@ Route::middleware(['auth', 'role:owner'])->group(function () {
 
     Route::get('/barang-stok/{product}/purchase', [StockController::class, 'createPurchase'])->name('stocks.purchase.create');
     Route::post('/barang-stok/{product}/purchase', [StockController::class, 'storePurchase'])->name('stocks.purchase.store');
+    Route::get('/pembelian-stok', [StockController::class, 'purchases'])->name('stocks.purchases.index');
+    Route::get('/pembelian-stok/{purchase}/edit', [StockController::class, 'editPurchase'])->name('stocks.purchases.edit');
+    Route::put('/pembelian-stok/{purchase}', [StockController::class, 'updatePurchase'])->name('stocks.purchases.update');
+    Route::delete('/pembelian-stok/{purchase}', [StockController::class, 'destroyPurchase'])->name('stocks.purchases.destroy');
     Route::get('/barang-stok/{outletProductStock}/minimum-stock', [StockController::class, 'editMinimumStock'])->name('stocks.minimum.edit');
     Route::put('/barang-stok/{outletProductStock}/minimum-stock', [StockController::class, 'updateMinimumStock'])->name('stocks.minimum.update');
 

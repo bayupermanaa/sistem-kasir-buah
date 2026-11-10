@@ -17,7 +17,7 @@
             max-width: 80mm;
             margin: 1rem auto;
             background: #fff;
-            padding: 12px;
+            padding: 6px;
             border: 1px solid #dee2e6;
         }
 
@@ -36,7 +36,7 @@
 
         .receipt-divider {
             border-top: 1px dashed #000;
-            margin: 10px 0;
+            margin: 5px 0;
         }
 
         .receipt-table {
@@ -46,7 +46,7 @@
 
         .receipt-table td,
         .receipt-table th {
-            padding: 2px 0;
+            padding: 1px 0;
             vertical-align: top;
         }
 
@@ -141,8 +141,8 @@
                 <td class="text-end fw-semibold">{{ $formatRupiah($transaction->total) }}</td>
             </tr>
             <tr>
-                <td>Uang diterima</td>
-                <td class="text-end">{{ $formatRupiah($transaction->cash_received ?? 0) }}</td>
+                <td>{{ $transaction->payment_method === 'qris' ? 'Dibayar QRIS' : 'Uang diterima' }}</td>
+                <td class="text-end">{{ $formatRupiah($transaction->payment_method === 'qris' ? $transaction->total : ($transaction->cash_received ?? 0)) }}</td>
             </tr>
             <tr>
                 <td>Kembalian</td>
