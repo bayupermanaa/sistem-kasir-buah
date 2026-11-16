@@ -152,7 +152,7 @@
                                     <a href="{{ route('kasir.show', $transaction) }}" class="btn btn-sm btn-outline-primary" data-bs-toggle="tooltip" title="Lihat Detail">
                                         <i class="bi bi-eye me-1"></i>Detail
                                     </a>
-                                    <a href="{{ route('kasir.print', $transaction) }}" target="_blank" class="btn btn-sm btn-outline-dark" data-bs-toggle="tooltip" title="Cetak Ulang Struk">
+                                    <a href="{{ route('kasir.print', [$transaction, 'autoprint' => 1]) }}" target="_blank" class="btn btn-sm btn-outline-dark" data-bs-toggle="tooltip" title="Cetak Ulang Struk">
                                         <i class="bi bi-printer me-1"></i>Cetak
                                     </a>
                                 </div>

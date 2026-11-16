@@ -117,7 +117,7 @@
                 </div>
                 <div class="card-footer bg-white border-0 pt-0">
                     <div class="d-grid gap-2 d-sm-flex">
-                        <a href="{{ route('kasir.print', $transaction) }}" target="_blank" class="btn btn-dark flex-grow-1">
+                        <a href="{{ route('kasir.print', [$transaction, 'autoprint' => 1]) }}" target="_blank" class="btn btn-dark flex-grow-1">
                             <i class="bi bi-printer me-1"></i>Cetak Struk
                         </a>
                         <a href="{{ route('kasir') }}" class="btn btn-primary flex-grow-1">

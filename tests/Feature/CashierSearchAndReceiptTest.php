@@ -190,7 +190,9 @@ class CashierSearchAndReceiptTest extends TestCase
             ->assertSee($transaction->invoice_number)
             ->assertSee('Pisang')
             ->assertSee('Rp 5.000')
-            ->assertSee('Rp 10.000');
+            ->assertSee('Rp 10.000')
+            ->assertSee('id="print-receipt-button"', false)
+            ->assertSee('window.print()', false);
     }
 
     public function test_cashier_cannot_print_other_outlet_transaction(): void

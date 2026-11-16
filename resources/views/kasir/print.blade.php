@@ -7,6 +7,24 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <style>
+        @page {
+            /* Default thermal profile. The printer dialog may override this
+             * to 58 mm when a 58 mm roll is selected. */
+            size: 80mm auto;
+            margin: 0;
+        }
+
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            min-width: 0;
+        }
+
         body {
             background: #f8f9fa;
             color: #000;
@@ -15,6 +33,7 @@
 
         .receipt-shell {
             max-width: 80mm;
+            width: min(100%, 80mm);
             margin: 1rem auto;
             background: #fff;
             padding: 6px;
@@ -51,15 +70,25 @@
         }
 
         .receipt-actions {
-            max-width: 80mm;
+            width: min(100%, 80mm);
             margin: 0 auto 1rem;
             display: flex;
             gap: .5rem;
         }
 
         @media print {
+            html {
+                width: 80mm;
+            }
+
             body {
                 background: #fff;
+                margin: 0;
+                width: 80mm;
+                max-width: 80mm;
+                min-width: 0;
+                font-family: Arial, sans-serif;
+                font-size: 11px;
             }
 
             .receipt-actions {
@@ -69,8 +98,63 @@
             .receipt-shell {
                 border: 0;
                 margin: 0;
+                width: 80mm;
                 max-width: 80mm;
-                padding: 0;
+                padding: 3mm;
+                overflow-wrap: anywhere;
+            }
+
+            .receipt-title {
+                font-size: 15px;
+            }
+
+            .receipt-subtitle,
+            .receipt-meta,
+            .receipt-footer,
+            .receipt-table {
+                font-size: 10px;
+            }
+
+            .receipt-table {
+                table-layout: fixed;
+            }
+
+            .receipt-table td {
+                word-break: break-word;
+            }
+
+            .receipt-divider {
+                margin: 3px 0;
+            }
+        }
+
+        /* When the print engine exposes the selected 58 mm page as its
+         * viewport, keep the same compact layout without clipping content. */
+        @media print and (max-width: 58mm) {
+            @page {
+                size: 58mm auto;
+            }
+
+            html,
+            body,
+            .receipt-shell {
+                width: 58mm;
+                max-width: 58mm;
+            }
+
+            .receipt-shell {
+                padding: 2mm;
+            }
+
+            .receipt-title {
+                font-size: 13px;
+            }
+
+            .receipt-subtitle,
+            .receipt-meta,
+            .receipt-footer,
+            .receipt-table {
+                font-size: 9px;
             }
         }
     </style>
@@ -81,7 +165,7 @@
     @endphp
 
     <div class="receipt-actions pt-3">
-        <button type="button" class="btn btn-dark btn-sm flex-grow-1" onclick="window.print()">
+        <button type="button" class="btn btn-dark btn-sm flex-grow-1" id="print-receipt-button">
             <i class="bi bi-printer me-1"></i>Cetak
         </button>
         <a href="{{ route('kasir.show', $transaction) }}" class="btn btn-outline-secondary btn-sm flex-grow-1">
@@ -155,5 +239,20 @@
             Terima kasih atas kunjungan Anda
         </div>
     </div>
+
+    <script>
+        (() => {
+            const printButton = document.getElementById('print-receipt-button');
+            const printReceipt = () => window.print();
+
+            printButton?.addEventListener('click', printReceipt);
+
+            // Only links explicitly opened from a "Cetak" action request the
+            // browser preview. Direct visits remain preview-only until clicked.
+            if (new URLSearchParams(window.location.search).get('autoprint') === '1') {
+                window.addEventListener('load', () => window.setTimeout(printReceipt, 100));
+            }
+        })();
+    </script>
 </body>
 </html>
