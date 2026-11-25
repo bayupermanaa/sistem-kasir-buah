@@ -84,10 +84,32 @@ class OpeningBalanceTest extends TestCase
     {
         $owner = $this->owner();
         $this->actingAs($owner);
-        $this->get(route('accounting.opening-balance.create'))->assertOk();
+        $this->get(route('accounting.opening-balance.create'))
+            ->assertOk()
+            ->assertSee('Posting Saldo Awal')
+            ->assertDontSee('Status Diposting');
 
         auth()->logout();
         $this->actingAs($this->cashier())->get(route('accounting.opening-balance.create'))->assertForbidden();
+    }
+
+    public function test_posted_opening_balance_page_shows_read_only_journal_summary(): void
+    {
+        $owner = $this->owner();
+        $this->accounts();
+
+        $this->actingAs($owner)->post(route('accounting.opening-balance.store'), $this->payload());
+
+        $this->actingAs($owner)->get(route('accounting.opening-balance.create'))
+            ->assertOk()
+            ->assertSee('Status Diposting')
+            ->assertSee('01/12/2026')
+            ->assertSee('Rp 1.000.000,10')
+            ->assertSee('Rp 500.000,00')
+            ->assertSee('Rp 2.500.000,00')
+            ->assertSee('Rp 4.500.000,10')
+            ->assertSee('Seimbang')
+            ->assertDontSee('Posting Saldo Awal');
     }
 
     public function test_balanced_opening_balance_is_posted_once_with_precise_amounts(): void

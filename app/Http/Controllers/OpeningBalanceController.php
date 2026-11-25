@@ -20,10 +20,13 @@ class OpeningBalanceController extends Controller
     {
         $outlet = $this->singleOutletService->getDefaultOutlet();
 
+        $openingEntry = $this->openingBalanceService->openingEntry($outlet->id);
+
         return view('accounting.opening-balance', [
             'outlet' => $outlet,
             'cutoverDate' => app(\App\Services\AccountingLedgerService::class)->getCutoverDate($outlet->id),
-            'openingEntry' => $this->openingBalanceService->openingEntry($outlet->id),
+            'openingEntry' => $openingEntry,
+            'openingSummary' => $openingEntry ? $this->openingBalanceService->summary($openingEntry) : null,
         ]);
     }
 

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -41,5 +42,34 @@ class ResetTrialDataCommandTest extends TestCase
         $this->artisan('data:reset-trial --execute')
             ->expectsOutputToContain('--force')
             ->assertFailed();
+    }
+
+    public function test_skripsi_cache_cleanup_only_removes_dataset_idempotency_keys(): void
+    {
+        $outletId = DB::table('outlets')->insertGetId([
+            'name' => 'Toko Cache Uji',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $userId = DB::table('users')->insertGetId([
+            'name' => 'Owner Cache Uji',
+            'username' => 'owner-cache-uji',
+            'email' => 'owner-cache-uji@example.test',
+            'password' => 'hashed',
+            'role' => 'owner',
+            'outlet_id' => $outletId,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        Cache::put('transaction:'.$userId.':skripsi-sale-aug-01', 'stale', 600);
+        Cache::put('transaction:'.$userId.':normal-sale-001', 'keep', 600);
+
+        $this->artisan('data:reset-trial --clear-skripsi-cache')
+            ->assertSuccessful();
+
+        $this->assertFalse(Cache::has('transaction:'.$userId.':skripsi-sale-aug-01'));
+        $this->assertTrue(Cache::has('transaction:'.$userId.':normal-sale-001'));
     }
 }

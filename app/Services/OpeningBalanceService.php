@@ -7,6 +7,7 @@ use App\Models\AccountingSetting;
 use App\Models\JournalEntry;
 use App\Models\Outlet;
 use App\Models\User;
+use App\Support\DecimalMath;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -112,6 +113,39 @@ class OpeningBalanceService
             ->where('outlet_id', $outletId)
             ->where('journal_type', 'opening_balance')
             ->first();
+    }
+
+    /** Build a read-only summary from the posted opening journal lines. */
+    public function summary(JournalEntry $entry): array
+    {
+        $assetSubtypes = ['cash', 'bank', 'inventory', 'fixed_asset'];
+        $balances = array_fill_keys(array_values(self::ACCOUNT_SUBTYPES), 0);
+        $debitTotal = 0;
+        $creditTotal = 0;
+
+        foreach ($entry->lines as $line) {
+            $debit = DecimalMath::parse((string) $line->debit, 2);
+            $credit = DecimalMath::parse((string) $line->credit, 2);
+            $debitTotal += $debit;
+            $creditTotal += $credit;
+
+            $subtype = $line->account?->subtype;
+            if (! array_key_exists($subtype, $balances)) {
+                continue;
+            }
+
+            $balances[$subtype] += in_array($subtype, $assetSubtypes, true)
+                ? $debit - $credit
+                : $credit - $debit;
+        }
+
+        return [
+            'cutover_date' => $entry->journal_date,
+            'balances' => array_map(fn (int $value): string => $this->formatCents($value), $balances),
+            'debit_total' => $this->formatCents($debitTotal),
+            'credit_total' => $this->formatCents($creditTotal),
+            'balanced' => $debitTotal === $creditTotal,
+        ];
     }
 
     public function totals(array $balances): array

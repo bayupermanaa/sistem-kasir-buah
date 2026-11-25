@@ -7,9 +7,9 @@ use Illuminate\Database\Seeder;
 
 class AccountingAccountSeeder extends Seeder
 {
-    public function run(): void
+    public static function accounts(): array
     {
-        $accounts = [
+        return [
             ['code' => '1000', 'name' => 'Kas Tunai', 'type' => 'asset', 'subtype' => 'cash'],
             ['code' => '1010', 'name' => 'Bank/QRIS', 'type' => 'asset', 'subtype' => 'bank'],
             ['code' => '1100', 'name' => 'Persediaan', 'type' => 'asset', 'subtype' => 'inventory'],
@@ -24,6 +24,11 @@ class AccountingAccountSeeder extends Seeder
             ['code' => '6110', 'name' => 'Beban Selisih Stok', 'type' => 'expense', 'subtype' => 'stock_adjustment_expense'],
             ['code' => '4100', 'name' => 'Keuntungan Penyesuaian Persediaan', 'type' => 'revenue', 'subtype' => 'inventory_adjustment_gain'],
         ];
+    }
+
+    public function run(): void
+    {
+        $accounts = self::accounts();
 
         foreach ($accounts as $account) {
             AccountingAccount::updateOrCreate(['code' => $account['code']], $account + ['is_active' => true]);

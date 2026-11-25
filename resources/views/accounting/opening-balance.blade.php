@@ -15,10 +15,52 @@
     </div>
 
     @if ($openingEntry)
+        @php
+            $formatOpeningRupiah = fn ($value) => 'Rp '.number_format((float) $value, 2, ',', '.');
+            $openingBalances = $openingSummary['balances'];
+        @endphp
         <div class="alert alert-success border-0 shadow-sm">
             <i class="bi bi-check-circle me-2"></i>
             Saldo awal sudah diposting pada {{ $openingEntry->journal_date?->translatedFormat('d/m/Y') }} dan tidak dapat diedit langsung.
             Koreksi harus menggunakan mekanisme jurnal koreksi yang aman.
+        </div>
+
+        <div class="card ui-table-card border-0 shadow-sm">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center gap-2 flex-wrap">
+                <div>
+                    <h2 class="h5 mb-1 text-primary"><i class="bi bi-journal-check me-2"></i>Ringkasan Saldo Awal</h2>
+                    <div class="small text-muted">Sumber nominal: jurnal opening balance outlet aktif.</div>
+                </div>
+                <span class="badge text-bg-success"><i class="bi bi-check-circle me-1"></i>Status Diposting</span>
+            </div>
+            <div class="card-body p-4">
+                <div class="row g-3 mb-4">
+                    <div class="col-12 col-md-6"><div class="ui-surface p-3 h-100"><div class="small text-muted">Tanggal cutover</div><div class="fs-5 fw-bold">{{ $openingSummary['cutover_date']?->translatedFormat('d/m/Y') }}</div></div></div>
+                    <div class="col-12 col-md-6"><div class="ui-surface p-3 h-100"><div class="small text-muted">Status jurnal</div><div class="fs-5 fw-bold text-success">{{ $openingSummary['balanced'] ? 'Seimbang' : 'Perlu diperiksa' }}</div></div></div>
+                </div>
+                <div class="row g-3">
+                    @foreach ([
+                        'cash' => ['label' => 'Kas Tunai', 'icon' => 'bi-cash-stack'],
+                        'bank' => ['label' => 'Bank/QRIS', 'icon' => 'bi-bank'],
+                        'inventory' => ['label' => 'Persediaan', 'icon' => 'bi-box-seam'],
+                        'fixed_asset' => ['label' => 'Aset Tetap', 'icon' => 'bi-building'],
+                        'payable' => ['label' => 'Utang Supplier', 'icon' => 'bi-credit-card'],
+                        'capital' => ['label' => 'Modal Pemilik', 'icon' => 'bi-person-badge'],
+                    ] as $key => $item)
+                        <div class="col-12 col-sm-6 col-xl-4">
+                            <div class="ui-surface p-3 h-100 d-flex align-items-center gap-3">
+                                <i class="bi {{ $item['icon'] }} fs-3 text-primary"></i>
+                                <div><div class="small text-muted">{{ $item['label'] }}</div><div class="fs-5 fw-bold">{{ $formatOpeningRupiah($openingBalances[$key]) }}</div></div>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+                <div class="row g-3 mt-2">
+                    <div class="col-12 col-md-4"><div class="border rounded p-3"><div class="small text-muted">Total Debit</div><div class="fw-bold">{{ $formatOpeningRupiah($openingSummary['debit_total']) }}</div></div></div>
+                    <div class="col-12 col-md-4"><div class="border rounded p-3"><div class="small text-muted">Total Kredit</div><div class="fw-bold">{{ $formatOpeningRupiah($openingSummary['credit_total']) }}</div></div></div>
+                    <div class="col-12 col-md-4"><div class="border rounded p-3"><div class="small text-muted">Status Keseimbangan Jurnal</div><div class="fw-bold text-success">{{ $openingSummary['balanced'] ? 'Seimbang' : 'Tidak seimbang' }}</div></div></div>
+                </div>
+            </div>
         </div>
     @else
         <div class="alert alert-info border-0 shadow-sm">
