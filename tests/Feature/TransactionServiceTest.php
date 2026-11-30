@@ -140,6 +140,33 @@ class TransactionServiceTest extends TestCase
         $this->assertMatchesRegularExpression('/^TRX-\d{8}-\d{4}$/', $second->invoice_number);
     }
 
+    public function test_internal_importer_can_preserve_source_invoice_without_changing_normal_generation(): void
+    {
+        $outlet = $this->defaultOutlet();
+        $user = $this->ownerUser();
+        $product = $this->createProduct('BRG-SOURCE-1', 'Apel Sumber', 15000);
+        $this->createStock($outlet, $product, 10);
+
+        $transaction = app(TransactionService::class)->store($user, [
+            'idempotency_key' => 'client-xlsx-test:sale:1',
+            'source_invoice_number' => 'TRX-20260801-0001',
+            'source_import_token' => 'client-xlsx-test',
+            'payment_method' => 'qris',
+            'items' => [['product_id' => $product->id, 'quantity' => '1.000']],
+        ]);
+
+        $this->assertSame('TRX-20260801-0001', $transaction->invoice_number);
+
+        $this->expectException(ValidationException::class);
+        app(TransactionService::class)->store($user, [
+            'idempotency_key' => 'client-xlsx-test:sale:2',
+            'source_invoice_number' => 'TRX-20260801-0001',
+            'source_import_token' => 'client-xlsx-test',
+            'payment_method' => 'qris',
+            'items' => [['product_id' => $product->id, 'quantity' => '1.000']],
+        ]);
+    }
+
     public function test_transaction_success_reduces_stock_and_uses_server_side_totals(): void
     {
         $outlet = $this->defaultOutlet();

@@ -254,6 +254,13 @@ class InventoryValuationService
 
                 $quantityBefore = $this->parseQuantity($balance->quantity);
                 $valueBefore = $this->parseMoney($balance->inventory_value);
+                $tentativeQuantityAfter = $quantityBefore + $quantityChange;
+
+                if ($tentativeQuantityAfter < 0) {
+                    throw ValidationException::withMessages([
+                        'quantity' => 'Saldo valuasi persediaan tidak boleh negatif.',
+                    ]);
+                }
 
                 if ($valueChange === null) {
                     $averageCost = $balance->average_cost === null
@@ -266,11 +273,17 @@ class InventoryValuationService
                         ]);
                     }
 
-                    $valueChange = -DecimalMath::multiply(abs($quantityChange), $averageCost, 1000);
+                    // When the issue consumes the complete balance, use the
+                    // locked total value. Recomputing from the rounded
+                    // average cost can create a one-cent residual/negative
+                    // value (e.g. 3 × 8,818.19 > 26,454.56).
+                    $valueChange = $tentativeQuantityAfter === 0
+                        ? -$valueBefore
+                        : -DecimalMath::multiply(abs($quantityChange), $averageCost, 1000);
                     $unitCost = $averageCost;
                 }
 
-                $quantityAfter = $quantityBefore + $quantityChange;
+                $quantityAfter = $tentativeQuantityAfter;
                 $valueAfter = $valueBefore + $valueChange;
 
                 if ($quantityAfter < 0) {

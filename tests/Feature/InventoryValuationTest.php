@@ -83,6 +83,31 @@ class InventoryValuationTest extends TestCase
         $this->assertNull($balance->average_cost);
     }
 
+    public function test_full_issue_uses_total_value_when_rounded_average_would_go_negative(): void
+    {
+        $context = $this->context();
+        $service = app(InventoryValuationService::class);
+
+        $service->receiveAtTotalValue(
+            $context['outlet'],
+            $context['product'],
+            '15.000',
+            '25000.00',
+            '1666.67',
+            'production_output',
+            'ProductionBatch',
+            51,
+            'production-rounding-test',
+        );
+
+        $service->issue($context['outlet'], $context['product'], '15.000', 'sale', 'Transaction', 52);
+
+        $balance = $service->balance($context['outlet'], $context['product']);
+        $this->assertSame('0.000', $balance->quantity);
+        $this->assertSame('0.00', $balance->inventory_value);
+        $this->assertNull($balance->average_cost);
+    }
+
     public function test_product_price_changes_do_not_change_historical_valuation(): void
     {
         $context = $this->context();

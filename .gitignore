@@ -28,6 +28,7 @@ bootstrap/cache/*.php
 
 # Local database dumps and backups
 database/*.sql
+*.sql
 *.sql.gz
 *.sql.zip
 *.sqlite
@@ -36,6 +37,8 @@ database/*.sql
 *.bak
 *.backup
 *.dump
+*.xls
+*.xlsx
 
 /public/build
 /storage/pail

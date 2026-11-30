@@ -58,7 +58,7 @@ class TransactionService
                     ]);
                 }
 
-                $invoiceNumber = $this->generateInvoiceNumber();
+                $invoiceNumber = $this->resolveInvoiceNumber($data);
                 $preparedItems = [];
                 $subtotal = 0;
 
@@ -263,6 +263,32 @@ class TransactionService
         }
 
         return $prefix.str_pad((string) $sequence, 4, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Source invoice numbers are restricted to the internal dataset importer.
+     * Public request validation never includes these fields, so normal cashier
+     * traffic continues to use generated numbers.
+     */
+    private function resolveInvoiceNumber(array $data): string
+    {
+        $sourceNumber = $data['source_invoice_number'] ?? null;
+        if ($sourceNumber === null || $sourceNumber === '') {
+            return $this->generateInvoiceNumber();
+        }
+
+        $token = (string) ($data['source_import_token'] ?? '');
+        if ($token === '' || ! str_starts_with($token, 'client-xlsx-')) {
+            throw ValidationException::withMessages(['invoice_number' => 'Nomor nota sumber hanya dapat digunakan oleh importer internal.']);
+        }
+        if (! preg_match('/^TRX-[0-9]{8}-[0-9]{4}$/', (string) $sourceNumber)) {
+            throw ValidationException::withMessages(['invoice_number' => 'Format nomor nota sumber tidak valid.']);
+        }
+        if (Transaction::query()->where('invoice_number', $sourceNumber)->lockForUpdate()->exists()) {
+            throw ValidationException::withMessages(['invoice_number' => 'Nomor nota sumber sudah digunakan.']);
+        }
+
+        return (string) $sourceNumber;
     }
 
     private function resolveQuantity(array $item, Product $product): int

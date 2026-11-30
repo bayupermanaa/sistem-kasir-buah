@@ -2,12 +2,17 @@
 
 namespace App\Services;
 
+use App\Models\AccountingAccount;
 use App\Models\AccountingPeriodClosure;
 use App\Models\AccountingSetting;
 use App\Models\InventoryValuationBalance;
+use App\Models\InventoryValuationMovement;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
 use App\Models\Outlet;
-use App\Models\OutletProductStock;
+use App\Models\ProductionBatch;
+use App\Models\StockHistory;
+use App\Models\StockPurchase;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Support\DecimalMath;
@@ -164,21 +169,45 @@ class AccountingPeriodService
         }
 
         $stockCount = 0;
-        foreach (OutletProductStock::query()->where('outlet_id', $outletId)->lockForUpdate()->get() as $stock) {
+        $historical = $this->replayInventoryAt($outletId, $date);
+        $cutoverDate = AccountingSetting::query()->where('outlet_id', $outletId)->value('cutover_date');
+        $inventoryAccount = AccountingAccount::query()
+            ->where('subtype', 'inventory')
+            ->where('is_active', true)
+            ->first();
+        if (! $cutoverDate) {
+            throw ValidationException::withMessages(['period' => 'Akun persediaan atau tanggal cutover belum tersedia untuk rekonsiliasi historis.']);
+        }
+        if ($historical['products'] !== [] || $historical['physical'] !== []) {
+            if (! $inventoryAccount) {
+                throw ValidationException::withMessages(['period' => 'Akun persediaan belum tersedia untuk rekonsiliasi historis.']);
+            }
+            $ledgerInventory = JournalLine::query()
+                ->join('journal_entries', 'journal_lines.journal_entry_id', '=', 'journal_entries.id')
+                ->where('journal_entries.outlet_id', $outletId)
+                ->where('journal_lines.accounting_account_id', $inventoryAccount->id)
+                ->whereDate('journal_entries.journal_date', '>=', $cutoverDate)
+                ->whereDate('journal_entries.journal_date', '<=', $date)
+                ->selectRaw('COALESCE(SUM(journal_lines.debit), 0) - COALESCE(SUM(journal_lines.credit), 0) AS value')
+                ->value('value');
+            if (DecimalMath::parse((string) $ledgerInventory, 2) !== $historical['total_value']) {
+                throw ValidationException::withMessages(['period' => 'Saldo persediaan ledger historis tidak cocok dengan replay valuasi pada '.$date.'.']);
+            }
+        }
+        foreach ($historical['products'] as $productId => $snapshot) {
             $balance = InventoryValuationBalance::query()
                 ->where('outlet_id', $outletId)
-                ->where('product_id', $stock->product_id)
+                ->where('product_id', $productId)
                 ->lockForUpdate()
                 ->first();
-            $physicalQuantity = DecimalMath::parse($stock->quantity, 3);
-            if (! $balance || $physicalQuantity !== DecimalMath::parse($balance->quantity, 3)) {
-                throw ValidationException::withMessages(['period' => 'Rekonsiliasi stok dan valuasi belum seimbang untuk produk '.$stock->product_id.'.']);
+            if ($snapshot['quantity'] < 0 || $snapshot['value'] < 0) {
+                throw ValidationException::withMessages(['period' => 'Saldo historis persediaan negatif untuk produk '.$productId.'.']);
             }
-            if ($physicalQuantity === 0 && DecimalMath::parse($balance->inventory_value, 2) !== 0) {
-                throw ValidationException::withMessages(['period' => 'Nilai persediaan tidak nol saat quantity persediaan nol.']);
+            if ($snapshot['quantity'] !== ($historical['physical'][$productId] ?? 0)) {
+                throw ValidationException::withMessages(['period' => 'Rekonsiliasi histori stok gagal untuk produk '.$productId.' pada '.$date.'.']);
             }
-            if (DecimalMath::parse($balance->inventory_value, 2) < 0) {
-                throw ValidationException::withMessages(['period' => 'Nilai persediaan tidak boleh negatif.']);
+            if ($balance && DecimalMath::parse($balance->quantity, 3) < 0) {
+                throw ValidationException::withMessages(['period' => 'Saldo valuasi persediaan negatif untuk produk '.$productId.'.']);
             }
             $stockCount++;
         }
@@ -210,8 +239,96 @@ class AccountingPeriodService
             'validated_at' => now()->toIso8601String(),
             'journal_count' => $journalCount,
             'stock_balance_count' => $stockCount,
+            'historical_inventory_value' => DecimalMath::format($historical['total_value'], 2),
+            'historical_inventory_quantity' => count($historical['products']),
             'pending_transaction_count' => $pendingCount,
             'hpp_complete' => true,
         ];
+    }
+
+    /**
+     * Replays dated stock and valuation events up to the closing date.
+     * Source records are the system of record for dates because the movement
+     * tables predate period closing and only carry created_at.
+     */
+    private function replayInventoryAt(int $outletId, string $date): array
+    {
+        $movements = InventoryValuationMovement::query()
+            ->where('outlet_id', $outletId)
+            ->get()
+            ->map(function (InventoryValuationMovement $movement): array {
+                return [
+                    'movement' => $movement,
+                    'date' => $this->movementDate($movement),
+                ];
+            })
+            ->filter(fn (array $event): bool => $event['date'] !== null && $event['date'] <= $date)
+            ->sortBy(fn (array $event): string => $event['date'].':'.str_pad((string) $event['movement']->id, 12, '0', STR_PAD_LEFT));
+
+        $products = [];
+        $physical = [];
+        foreach ($movements as $event) {
+            /** @var InventoryValuationMovement $movement */
+            $movement = $event['movement'];
+            $productId = (int) $movement->product_id;
+            $products[$productId] ??= ['quantity' => 0, 'value' => 0];
+            $products[$productId]['quantity'] += DecimalMath::parse($movement->quantity_change, 3);
+            $products[$productId]['value'] += DecimalMath::parse($movement->value_change, 2);
+        }
+
+        $histories = StockHistory::query()->where('outlet_id', $outletId)->get();
+        foreach ($histories as $history) {
+            $historyDate = $this->historyDate($history);
+            if ($historyDate === null || $historyDate > $date) {
+                continue;
+            }
+            $productId = (int) $history->product_id;
+            $physical[$productId] = ($physical[$productId] ?? 0) + DecimalMath::parse($history->quantity_change, 3);
+        }
+
+        $totalValue = 0;
+        foreach ($products as $snapshot) {
+            $totalValue += $snapshot['value'];
+        }
+
+        return ['products' => $products, 'physical' => $physical, 'total_value' => $totalValue];
+    }
+
+    private function movementDate(InventoryValuationMovement $movement): ?string
+    {
+        $source = $movement->source;
+        if ($source instanceof JournalEntry) {
+            return $source->journal_date?->toDateString();
+        }
+        if ($source instanceof StockPurchase) {
+            return $source->purchase_date?->toDateString();
+        }
+        if ($source instanceof ProductionBatch) {
+            return $source->production_date?->toDateString();
+        }
+        if ($source instanceof Transaction) {
+            return $source->created_at?->toDateString();
+        }
+
+        throw ValidationException::withMessages(['period' => 'Movement valuasi '.$movement->id.' tidak memiliki sumber tanggal yang dapat direkonstruksi.']);
+    }
+
+    private function historyDate(StockHistory $history): ?string
+    {
+        if ($history->type === 'initial_stock') {
+            return AccountingSetting::query()->where('outlet_id', $history->outlet_id)->value('cutover_date');
+        }
+        $source = $history->reference;
+        if ($source instanceof StockPurchase) {
+            return $source->purchase_date?->toDateString();
+        }
+        if ($source instanceof ProductionBatch) {
+            return $source->production_date?->toDateString();
+        }
+        if ($source instanceof Transaction) {
+            return $source->created_at?->toDateString();
+        }
+
+        throw ValidationException::withMessages(['period' => 'Histori stok '.$history->id.' tidak memiliki sumber tanggal yang dapat direkonstruksi.']);
     }
 }
