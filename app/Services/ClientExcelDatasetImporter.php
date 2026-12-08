@@ -30,6 +30,19 @@ class ClientExcelDatasetImporter
         'Gula', 'Es', 'Susu', 'Cokelat', 'Kotak Mika', 'Gelas Cup',
     ];
 
+    /**
+     * Read an XLSX workbook without validating or posting it. Incremental
+     * importers use the same parser so source handling stays consistent.
+     */
+    public function readSourceWorkbook(string $path): array
+    {
+        if (! is_file($path) || ! is_readable($path)) {
+            throw ValidationException::withMessages(['file' => 'File Excel tidak ditemukan atau tidak dapat dibaca.']);
+        }
+
+        return $this->readWorkbook($path);
+    }
+
     public function inspect(string $path): array
     {
         if (! is_file($path) || ! is_readable($path)) {
