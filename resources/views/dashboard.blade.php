@@ -2,6 +2,11 @@
     $formatRupiah = fn ($value): string => 'Rp '.number_format((float) $value, 0, ',', '.');
     $maxTrendSales = (float) ($salesTrend->max('total_sales') ?? 0);
     $trendScale = $maxTrendSales > 0 ? $maxTrendSales : 1;
+    $topProductsMaxSales = (float) ($topProducts->max('total_sales') ?? 0);
+    $topProductsScale = $topProductsMaxSales > 0 ? $topProductsMaxSales : 1;
+    $cashFlowValue = fn ($key): string => $cashFlow && data_get($cashFlow, $key) !== null
+        ? $formatRupiah(data_get($cashFlow, $key))
+        : 'Belum tersedia';
 @endphp
 
 <x-app-layout>
@@ -13,14 +18,48 @@
         ])
     </x-slot>
 
+    <div class="ui-surface ui-filter-card p-3 mb-4">
+        <div class="d-flex flex-column flex-lg-row justify-content-between gap-3 align-items-lg-end">
+            <div>
+                <div class="fw-semibold">Periode Dashboard</div>
+                <div class="text-muted small">{{ $reportPeriod }}</div>
+            </div>
+            <form method="GET" action="{{ route('dashboard') }}" class="row g-2 align-items-end" data-submit-loading>
+                <div class="col-auto"><label class="form-label small mb-1" for="dashboard_preset">Preset</label><select id="dashboard_preset" name="preset" class="form-select form-select-sm"><option value="today" @selected(($filters['preset'] ?? null) === 'today')>Hari ini</option><option value="week" @selected(($filters['preset'] ?? null) === 'week')>Minggu ini</option><option value="month" @selected(($filters['preset'] ?? null) === 'month')>Bulan ini</option><option value="custom" @selected(($filters['preset'] ?? null) === 'custom')>Rentang tanggal</option></select></div>
+                <div class="col-auto"><label class="form-label small mb-1" for="dashboard_date_from">Dari</label><input type="date" id="dashboard_date_from" name="date_from" class="form-control form-control-sm" value="{{ $filters['date_from'] }}"></div>
+                <div class="col-auto"><label class="form-label small mb-1" for="dashboard_date_to">Sampai</label><input type="date" id="dashboard_date_to" name="date_to" class="form-control form-control-sm" value="{{ $filters['date_to'] }}"></div>
+                <div class="col-auto d-flex gap-2"><button class="btn btn-sm btn-primary" type="submit"><i class="bi bi-funnel me-1"></i>Terapkan</button><a class="btn btn-sm btn-outline-secondary" href="{{ route('dashboard') }}">Reset</a></div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            const preset = document.getElementById('dashboard_preset');
+            const dateInputs = [document.getElementById('dashboard_date_from'), document.getElementById('dashboard_date_to')];
+
+            dateInputs.forEach(function (input) {
+                input?.addEventListener('change', function () {
+                    if (preset) preset.value = 'custom';
+                });
+            });
+
+            preset?.addEventListener('change', function () {
+                if (preset.value !== 'custom') {
+                    dateInputs.forEach(function (input) { if (input) input.value = ''; });
+                }
+            });
+        }());
+    </script>
+
     <div class="row g-3 mb-4">
         <div class="col-sm-6 col-xl-3">
             <div class="card ui-stat-card h-100 border-0">
                 <div class="card-body">
                     <div class="ui-kpi-icon mb-3"><i class="bi bi-cash-stack"></i></div>
-                    <div class="ui-summary-label">Penjualan Hari Ini</div>
+                    <div class="ui-summary-label">Penjualan Periode</div>
                     <div class="ui-summary-value">{{ $formatRupiah($todaySales) }}</div>
-                    <div class="ui-summary-note">Transaksi selesai</div>
+                    <div class="ui-summary-note">Transaksi completed sesuai filter</div>
                 </div>
             </div>
         </div>
@@ -28,7 +67,7 @@
             <div class="card ui-stat-card h-100 border-0">
                 <div class="card-body">
                     <div class="ui-kpi-icon mb-3"><i class="bi bi-receipt"></i></div>
-                    <div class="ui-summary-label">Transaksi Hari Ini</div>
+                    <div class="ui-summary-label">Transaksi Periode</div>
                     <div class="ui-summary-value">{{ number_format($todayTransactionCount, 0, ',', '.') }}</div>
                     <div class="ui-summary-note">Tidak menghitung item ganda</div>
                 </div>
@@ -46,26 +85,35 @@
         </div>
     </div>
 
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-xl-3"><div class="card ui-stat-card h-100 border-0"><div class="card-body"><div class="ui-summary-label">Saldo Awal Kas &amp; Bank</div><div class="ui-summary-value fs-4">{{ $cashFlowValue('opening_total') }}</div><div class="ui-summary-note">Sebelum periode filter</div></div></div></div>
+        <div class="col-sm-6 col-xl-3"><div class="card ui-stat-card h-100 border-0"><div class="card-body"><div class="ui-summary-label">Kas &amp; Bank Masuk</div><div class="ui-summary-value fs-4">{{ $cashFlowValue('cash_in_total') }}</div><div class="ui-summary-note">Penjualan tunai dan QRIS</div></div></div></div>
+        <div class="col-sm-6 col-xl-3"><div class="card ui-stat-card h-100 border-0"><div class="card-body"><div class="ui-summary-label">Kas &amp; Bank Keluar</div><div class="ui-summary-value fs-4">{{ $cashFlowValue('cash_out_total') }}</div><div class="ui-summary-note">Pembelian, beban, aset, refund</div></div></div></div>
+        <div class="col-sm-6 col-xl-3"><div class="card ui-stat-card h-100 border-0"><div class="card-body"><div class="ui-summary-label">Saldo Akhir Kas &amp; Bank</div><div class="ui-summary-value fs-4">{{ $cashFlowValue('ending_total') }}</div><div class="ui-summary-note">Saldo ledger sampai akhir filter</div></div></div></div>
+    </div>
+
     <div class="row g-4 mb-4">
         <div class="col-xl-8">
             <div class="ui-section-card h-100">
                 <div class="card-header p-3 p-lg-4">
-                    <div class="ui-section-card-title">Tren Penjualan 7 Hari</div>
-                    <p class="ui-section-card-subtitle">Transaksi selesai berdasarkan tanggal toko.</p>
+                    <div class="ui-section-card-title">Tren Penjualan</div>
+                    <p class="ui-section-card-subtitle">Transaksi completed pada {{ $reportPeriod }}.</p>
                 </div>
                 <div class="card-body p-3 p-lg-4">
                     <div class="row g-3 align-items-end" aria-label="Grafik tren penjualan tujuh hari">
-                        @foreach ($salesTrend as $day)
+                        @forelse ($salesTrend as $day)
                             <div class="col">
                                 <div class="d-flex flex-column align-items-center gap-2 h-100">
-                                    <small class="text-muted text-center">{{ $day['transaction_count'] }}</small>
+                                    <small class="text-muted text-center">{{ number_format((int) $day->transaction_count, 0, ',', '.') }}</small>
                                     <div class="w-100 d-flex align-items-end justify-content-center" style="height: 9rem;">
-                                        <div class="bg-primary rounded-top w-75" style="height: {{ $maxTrendSales > 0 ? max(4, ($day['total_sales'] / $trendScale) * 100) : 0 }}%;" title="{{ $formatRupiah($day['total_sales']) }}"></div>
+                                        <div class="bg-primary rounded-top w-75" style="height: {{ $maxTrendSales > 0 ? max(4, ((float) $day->total_sales / $trendScale) * 100) : 0 }}%;" title="{{ $formatRupiah($day->total_sales) }}"></div>
                                     </div>
-                                    <small class="text-muted text-center">{{ $day['date']->translatedFormat('D d/m') }}</small>
+                                    <small class="text-muted text-center">{{ \Illuminate\Support\Carbon::parse($day->report_date)->translatedFormat('D d/m') }}</small>
                                 </div>
                             </div>
-                        @endforeach
+                        @empty
+                            <div class="col-12"><div class="ui-empty-state">Belum ada data tren pada periode ini.</div></div>
+                        @endforelse
                     </div>
                     <div class="text-muted small mt-3">Nilai omzet tertinggi: {{ $formatRupiah($maxTrendSales) }}</div>
                 </div>
@@ -99,6 +147,31 @@
                     @endif
                 </div>
             </div>
+        </div>
+    </div>
+
+    <div class="ui-section-card mb-4">
+        <div class="card-header p-3 p-lg-4">
+            <div class="ui-section-card-title">Buah Terlaris</div>
+            <p class="ui-section-card-subtitle">Peringkat berdasarkan omzet. Kuantitas tidak dijumlahkan lintas satuan.</p>
+        </div>
+        <div class="card-body p-3 p-lg-4">
+            @forelse ($topProducts as $product)
+                @php
+                    $barColors = ['#1d4ed8', '#0f766e', '#b45309', '#be123c', '#6d28d9', '#0369a1'];
+                    $color = $barColors[$loop->index % count($barColors)];
+                    $quantity = $product->unit_type === 'weight'
+                        ? number_format((float) $product->total_weight, 3, ',', '.').' '.($product->unit_symbol ?? 'unit').' ('.number_format((float) $product->total_weight * 1000, 0, ',', '.').' g)'
+                        : number_format((float) $product->total_weight, 0, ',', '.').' '.($product->unit_symbol ?? 'unit');
+                @endphp
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between gap-3 small mb-1"><span class="fw-semibold"><span class="d-inline-block rounded-circle me-2" style="width:.7rem;height:.7rem;background:{{ $color }}"></span>{{ $product->name }}</span><span class="text-muted text-nowrap">{{ $formatRupiah($product->total_sales) }}</span></div>
+                    <div class="progress ui-progress-compact" aria-label="{{ $product->name }} {{ $formatRupiah($product->total_sales) }}"><div class="progress-bar" role="progressbar" style="width: {{ max(4, ((float) $product->total_sales / $topProductsScale) * 100) }}%;background-color:{{ $color }}"></div></div>
+                    <div class="text-muted small mt-1">{{ $quantity }} | {{ number_format((int) $product->transaction_count, 0, ',', '.') }} transaksi</div>
+                </div>
+            @empty
+                <div class="ui-empty-state"><i class="bi bi-basket"></i><div class="fw-semibold">Belum ada produk terjual pada periode ini.</div></div>
+            @endforelse
         </div>
     </div>
 

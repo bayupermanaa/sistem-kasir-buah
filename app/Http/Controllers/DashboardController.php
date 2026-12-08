@@ -7,27 +7,30 @@ use App\Models\JournalEntry;
 use App\Models\OutletProductStock;
 use App\Models\Transaction;
 use App\Services\ProfitLossService;
+use App\Services\SalesReportService;
 use App\Services\SingleOutletService;
 use Illuminate\Support\Carbon;
+use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
     public function __construct(
         private readonly SingleOutletService $singleOutletService,
         private readonly ProfitLossService $profitLossService,
+        private readonly SalesReportService $salesReportService,
     ) {
     }
 
-    public function index()
+    public function index(Request $request)
     {
         $outlet = $this->singleOutletService->getDefaultOutlet();
         $today = Carbon::today();
         $outletId = (int) $outlet->id;
 
-        $todayTransactions = Transaction::query()
-            ->where('outlet_id', $outletId)
-            ->where('status', 'completed')
-            ->whereBetween('created_at', [$today->copy()->startOfDay(), $today->copy()->endOfDay()]);
+        if (! $request->query('preset') && ! $request->query('date_from') && ! $request->query('date_to')) {
+            $request->query->set('preset', 'today');
+        }
+        $report = $this->salesReportService->build($request, $request->user());
 
         $stockWarnings = OutletProductStock::query()
             ->with('product:id,name,code')
@@ -43,33 +46,13 @@ class DashboardController extends Controller
             ->limit(5)
             ->get();
 
-        $trendStart = $today->copy()->subDays(6);
-        $trendRows = Transaction::query()
-            ->selectRaw('DATE(created_at) as sale_date, COUNT(*) as transaction_count, SUM(total) as total_sales')
-            ->where('outlet_id', $outletId)
-            ->where('status', 'completed')
-            ->whereBetween('created_at', [$trendStart->copy()->startOfDay(), $today->copy()->endOfDay()])
-            ->groupBy('sale_date')
-            ->get()
-            ->keyBy('sale_date');
-
-        $salesTrend = collect(range(0, 6))->map(function (int $offset) use ($trendStart, $trendRows): array {
-            $date = $trendStart->copy()->addDays($offset);
-            $row = $trendRows->get($date->toDateString());
-
-            return [
-                'date' => $date,
-                'transaction_count' => (int) ($row?->transaction_count ?? 0),
-                'total_sales' => (float) ($row?->total_sales ?? 0),
-            ];
-        });
-
-        $accounting = $this->accountingStatus($outletId, $today);
+        $accounting = $this->accountingStatus($outletId, $report['filters']['date_to'] ? Carbon::parse($report['filters']['date_to']) : $today);
+        $cashFlow = $report['financialReports']['cashFlow'] ?? null;
 
         return view('dashboard', [
             'outlet' => $outlet,
-            'todaySales' => (float) ((clone $todayTransactions)->sum('total') ?? 0),
-            'todayTransactionCount' => (clone $todayTransactions)->count(),
+            'todaySales' => (float) $report['summary']['total_sales'],
+            'todayTransactionCount' => (int) $report['summary']['total_transactions'],
             'lowStockCount' => OutletProductStock::query()
                 ->where('outlet_id', $outletId)
                 ->whereHas('product', fn ($query) => $query->where('is_active', true))
@@ -80,7 +63,11 @@ class DashboardController extends Controller
                     })->orWhere('quantity', '<=', 0);
                 })
                 ->count(),
-            'salesTrend' => $salesTrend,
+            'salesTrend' => $report['dailyTrends'],
+            'topProducts' => $report['topProducts'],
+            'filters' => $report['filters'],
+            'reportPeriod' => $report['reportPeriod'],
+            'cashFlow' => $cashFlow,
             'recentTransactions' => Transaction::query()
                 ->with('user:id,name')
                 ->where('outlet_id', $outletId)

@@ -51,6 +51,7 @@ class AccountingPeriodPageTest extends TestCase
 
     public function test_closing_button_and_post_are_disabled_when_feature_flag_is_off(): void
     {
+        config()->set('accounting.period_closing_enabled', false);
         $owner = $this->owner();
         AccountingSetting::create(['outlet_id' => $owner->outlet_id, 'cutover_date' => now()->subDay()->toDateString()]);
 

@@ -14,6 +14,8 @@ use App\Support\DecimalMath;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class SalesReportService
 {
@@ -189,12 +191,46 @@ class SalesReportService
 
     private function resolveDateRange(Request $request): array
     {
+        $validator = Validator::make($request->query(), [
+            'preset' => ['nullable', 'string', Rule::in(['today', 'week', '7days', 'month', 'custom'])],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        $validator->after(function ($validator) use ($request): void {
+            $dateFrom = $request->query('date_from');
+            $dateTo = $request->query('date_to');
+            $preset = $request->query('preset');
+            $hasDateFrom = is_string($dateFrom) && $dateFrom !== '';
+            $hasDateTo = is_string($dateTo) && $dateTo !== '';
+
+            if ($hasDateFrom xor $hasDateTo) {
+                $validator->errors()->add('date_to', 'Tanggal mulai dan tanggal sampai harus diisi bersama.');
+            }
+
+            if ($preset === 'custom' && (! $hasDateFrom || ! $hasDateTo)) {
+                $validator->errors()->add('date_to', 'Rentang tanggal wajib diisi untuk preset custom.');
+            }
+
+            if (is_string($dateFrom) && is_string($dateTo) && $dateFrom !== '' && $dateTo !== '' && $dateFrom > $dateTo) {
+                $validator->errors()->add('date_to', 'Tanggal sampai harus sama atau setelah tanggal mulai.');
+            }
+        });
+        $validator->validate();
+
         $preset = $request->string('preset')->toString();
         $dateFrom = $this->normalizeDate($request->query('date_from'));
         $dateTo = $this->normalizeDate($request->query('date_to'));
 
+        if ($dateFrom !== null || $dateTo !== null) {
+            return [$dateFrom, $dateTo, 'custom'];
+        }
+
         if ($preset === 'today') {
             return [Carbon::today()->toDateString(), Carbon::today()->toDateString(), $preset];
+        }
+
+        if ($preset === 'week') {
+            return [Carbon::today()->startOfWeek()->toDateString(), Carbon::today()->toDateString(), $preset];
         }
 
         if ($preset === '7days') {
@@ -205,7 +241,7 @@ class SalesReportService
             return [Carbon::today()->startOfMonth()->toDateString(), Carbon::today()->endOfMonth()->toDateString(), $preset];
         }
 
-        return [$dateFrom, $dateTo, $preset !== '' ? $preset : null];
+        return [$dateFrom, $dateTo, $preset !== '' && $preset !== 'custom' ? $preset : null];
     }
 
     private function normalizeDate(mixed $value): ?string
