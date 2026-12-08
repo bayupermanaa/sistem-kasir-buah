@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierPayable;
 use App\Models\Transaction;
+use App\Models\TransactionItem;
 use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -108,18 +109,91 @@ class DashboardTest extends TestCase
         $owner = $this->owner();
         $defaultOutlet = Outlet::default();
         $otherOutlet = Outlet::create(['name' => 'Outlet Lama']);
+        $today = Carbon::today(config('app.timezone'));
 
-        $this->transaction($owner, $defaultOutlet, 'TRX-TREND-001', 10000, now()->subDays(6));
-        $this->transaction($owner, $otherOutlet, 'TRX-OTHER-001', 90000, now());
+        $this->transaction($owner, $defaultOutlet, 'TRX-TREND-001', 10000, $today->copy()->subDays(6)->setTime(10, 0));
+        $this->transaction($owner, $otherOutlet, 'TRX-OTHER-001', 90000, $today->copy()->setTime(10, 0));
 
         $this->actingAs($owner)
-            ->get('/dashboard')
+            ->get('/dashboard?preset=7days')
             ->assertOk()
-            ->assertSee('Tren Penjualan 7 Hari')
-            ->assertSee(now()->subDays(6)->translatedFormat('D d/m'))
-            ->assertSee(now()->translatedFormat('D d/m'))
+            ->assertSee('Tren Penjualan')
+            ->assertSee($today->copy()->subDays(6)->translatedFormat('D d/m'))
             ->assertSee('Rp 10.000')
             ->assertDontSee('Rp 90.000');
+    }
+
+    public function test_dashboard_filter_validates_date_order_and_shows_top_product_with_unit(): void
+    {
+        $owner = $this->owner();
+        $outlet = Outlet::default();
+        [$product] = $this->productWithStock($outlet, 'Jus Dashboard', 5, 1);
+        $product->unit->update(['name' => 'Gelas', 'symbol' => 'gelas']);
+        $sale = $this->transaction($owner, $outlet, 'TRX-TOP-001', 30000, Carbon::parse('2026-12-03 10:00:00'));
+        TransactionItem::create([
+            'transaction_id' => $sale->id,
+            'product_id' => $product->id,
+            'unit_name_snapshot' => 'Gelas',
+            'unit_symbol_snapshot' => 'gelas',
+            'unit_type_snapshot' => 'count',
+            'quantity' => 2,
+            'price_per_unit' => 15000,
+            'cost_per_unit' => 5000,
+            'hpp_amount' => 10000,
+            'subtotal' => 30000,
+        ]);
+
+        $this->actingAs($owner)
+            ->get('/dashboard?preset=7days&date_from=2026-12-01&date_to=2026-12-07')
+            ->assertOk()
+            ->assertSee('01/12/2026 - 07/12/2026')
+            ->assertSee('value="2026-12-01"', false)
+            ->assertSee('value="2026-12-07"', false)
+            ->assertSee('Jus Dashboard')
+            ->assertSee('2 gelas')
+            ->assertSee('Penjualan Periode')
+            ->assertSee('Transaksi Periode')
+            ->assertSee('Saldo Awal Kas')
+            ->assertSee('Kas &amp; Bank Masuk', false)
+            ->assertSee('Kas &amp; Bank Keluar', false)
+            ->assertSee('Saldo Akhir Kas &amp; Bank', false)
+            ->assertSee('Rp 30.000');
+
+        $this->actingAs($owner)
+            ->get('/dashboard?date_from=2026-12-10&date_to=2026-12-01')
+            ->assertRedirect()
+            ->assertSessionHasErrors(['date_to' => 'Tanggal sampai harus sama atau setelah tanggal mulai.']);
+
+        $this->actingAs($owner)
+            ->get('/dashboard?preset=custom&date_from=2026-12-03&date_to=2026-12-03')
+            ->assertOk()
+            ->assertSee('03/12/2026 - 03/12/2026')
+            ->assertSee('Jus Dashboard');
+
+        $this->actingAs($owner)
+            ->get('/dashboard?preset=today')
+            ->assertOk()
+            ->assertSee(Carbon::today(config('app.timezone'))->toDateString());
+
+        $this->actingAs($owner)
+            ->get('/dashboard?preset=week')
+            ->assertOk()
+            ->assertSee('Periode Dashboard');
+
+        $this->actingAs($owner)
+            ->get('/dashboard?preset=month')
+            ->assertOk()
+            ->assertSee('Periode Dashboard');
+
+        $this->actingAs($owner)
+            ->get('/dashboard?preset=custom&date_from=2026-12-03')
+            ->assertRedirect()
+            ->assertSessionHasErrors(['date_to' => 'Tanggal mulai dan tanggal sampai harus diisi bersama.']);
+
+        $this->actingAs($owner)
+            ->get('/dashboard?preset=custom')
+            ->assertRedirect()
+            ->assertSessionHasErrors(['date_to' => 'Rentang tanggal wajib diisi untuk preset custom.']);
     }
 
     private function owner(): User
@@ -155,7 +229,7 @@ class DashboardTest extends TestCase
     private function productWithStock(Outlet $outlet, string $name, int $quantity, int $minimum): array
     {
         $category = Category::create(['name' => $name.' Category', 'slug' => strtolower(str_replace(' ', '-', $name)).'-category']);
-        $unit = Unit::create(['name' => $name.' Unit', 'symbol' => 'u'.uniqid()]);
+        $unit = Unit::create(['name' => $name.' Unit', 'symbol' => 'u'.uniqid(), 'type' => 'count']);
         $product = Product::create([
             'category_id' => $category->id,
             'unit_id' => $unit->id,
